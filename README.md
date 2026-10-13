@@ -11,6 +11,7 @@
 ## 구조
 
 
+
 - 백엔드: Python 3.11, Flask, requests, BeautifulSoup + lxml
 - LLM: llama.cpp 라우터(SYCL) + Intel Arc Pro B50 16GB, gemma4-12b 권장
 - 저장: DB 없이 파일 캐시 (모델별 번역 HTML, 메타, 체크포인트)
