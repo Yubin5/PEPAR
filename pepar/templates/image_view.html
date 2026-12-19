@@ -23,10 +23,11 @@
     overflow: hidden; line-height: 1.15; white-space: nowrap; overflow-wrap: anywhere; font-weight: 500;
     font-family: system-ui, "Pretendard", "Noto Sans KR", sans-serif; background: #fffe; color: #111;
     border-radius: 2px; transition: opacity .12s; cursor: default; }
+  .lb > .lb-t { max-width: 100%; }
   .lb.wrap { white-space: normal; }
   .stage:lang(ko) .lb.wrap { word-break: keep-all; }
-  .lb.block { justify-content: flex-start; align-items: flex-start; text-align: left; line-height: 1.25; }
-  .lb.block.center { justify-content: center; align-items: center; text-align: center; }
+  .lb.block { display: block; text-align: left; line-height: 1.25; }
+  .lb.block.center { display: flex; justify-content: center; align-items: center; text-align: center; }
   .lb:hover { opacity: 0; }
   .lb.photo { font-weight: 800; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
   .lb.hl { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }

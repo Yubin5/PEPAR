@@ -21,8 +21,12 @@
     }
     return span;
   }
-  const fillRich = (n, text, math) =>
-    n.replaceChildren(...text.split(/<x(\d+)\/>/).map((part, k) => k % 2 ? mathNode(math?.[+part]) : part));
+  const fillRich = (n, text, math) => {
+    const inner = document.createElement('span');
+    inner.className = 'lb-t';
+    inner.replaceChildren(...text.split(/<x(\d+)\/>/).map((part, k) => k % 2 ? mathNode(math?.[+part]) : part));
+    n.replaceChildren(inner);
+  };
 
   function setupPage(stage, img, labels, nodes) {
     let ready;

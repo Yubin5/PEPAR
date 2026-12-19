@@ -1,3 +1,6 @@
+![PEPAR 메인 화면과 arXiv 논문 번역](docs/preview-main.png)
+![PEPAR 웹 설정 화면과 PDF 번역](docs/preview-features.png)
+
 # PEPAR
 
 ## 프로젝트 소개
@@ -13,6 +16,8 @@
 
 ## 구조
 
+![프로그램 구조도](docs/architecture.png)
+![문서 번역 실행 흐름도](docs/pipeline.png)
 
 
 - 백엔드: Python 3.11, Flask, requests, BeautifulSoup + lxml
