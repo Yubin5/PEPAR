@@ -5,105 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PEPAR</title>
 {% include "base.css.html" %}
-<style>
-  form { display: grid; gap: 10px; }
-  .row { display: flex; gap: 8px; }
-  input, select { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
-  input { flex: 1; min-width: 0; padding: 12px 14px; }
-  select { padding: 10px 12px; }
-  label { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
-  button { padding: 12px 18px; font: inherit; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
-  h2 { font-size: 15px; color: var(--muted); font-weight: 600; margin: 20px 0 10px; display: flex; gap: 8px; align-items: baseline; }
-  main > section { margin-top: 32px; padding-top: 4px; border-top: 1px solid var(--line); }
-  h2 .count { font-weight: 400; font-size: 13px; }
-  ul { list-style: none; padding: 0; margin: 0; }
-  li { padding: 12px 0; border-bottom: 1px solid var(--line); }
-  li > a { text-decoration: none; overflow-wrap: anywhere; }
-  .meta { color: var(--muted); font-size: 13px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
-  .tag { padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
-  .warn, .err { color: var(--err); }
-  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
-  .snippet { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.5; }
-  #docs li { display: flex; gap: 8px; align-items: flex-start; }
-  #docs li .body { flex: 1; min-width: 0; }
-  .more { flex: none; background: none; color: var(--muted); padding: 2px 8px; font-size: 18px; line-height: 1; border-radius: 6px; }
-  .more:hover, .more[aria-expanded="true"] { background: var(--line); color: var(--fg); }
-  .menu { position: absolute; z-index: 10; min-width: 190px; padding: 4px; background: var(--card); border: 1px solid var(--line);
-    border-radius: 10px; box-shadow: 0 8px 24px #0003; }
-  .menu button, .menu a { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 14px;
-    background: none; color: var(--fg); text-decoration: none; }
-  .menu button:hover, .menu a:hover { background: var(--line); }
-  .menu .danger { color: var(--err); }
-  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); padding: 20px; max-width: min(420px, calc(100vw - 32px)); }
-  dialog::backdrop { background: #0006; }
-  dialog h3 { margin: 0 0 8px; font-size: 17px; }
-  dialog p { margin: 0 0 18px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-  dialog .actions { display: flex; gap: 8px; justify-content: flex-end; }
-  dialog select { width: 100%; margin: 0 0 18px; }
-  dialog .cancel { background: var(--line); color: var(--fg); }
-  dialog .confirm { background: var(--err); }
-  mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; }
-  #search { width: 100%; padding: 10px 12px; margin-bottom: 4px; }
-  .empty { color: var(--muted); font-size: 14px; padding: 12px 0; }
-
-  #jobs li { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; background: var(--card); }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 10px 0 6px; }
-  .bar > div { height: 100%; background: var(--accent); transition: width .5s; }
-  .bar.queued > div { background: var(--muted); }
-  .bar.indeterminate > div { width: 30% !important; animation: slide 1.2s ease-in-out infinite; }
-  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-  .status { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .file { flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 10px; border: 1px dashed var(--line);
-    border-radius: 8px; color: var(--muted); font-size: 14px; cursor: pointer; }
-  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  .file.drag { border-color: var(--accent); color: var(--fg); }
-  .file:focus-within { outline: 2px solid var(--accent); }
-  .linkbtn { background: none; padding: 0; font-size: 13px; color: var(--muted); text-decoration: underline; }
-  .linkbtn:disabled { text-decoration: none; cursor: default; }
-  button.secondary { background: var(--line); color: var(--fg); }
-  [hidden] { display: none !important; }
-
-  .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 24px; }
-  .top .sub { margin: 0; }
-  .model select { max-width: 100%; }
-  h1 .logo { height: 1.15em; width: auto; vertical-align: -0.2em; margin-right: 8px; }
-  .notice { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
-  .notice.err { color: var(--err); }
-  .notice:empty { display: none; }
-  .pickers { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
-  .pickers input.lang-text { flex: none; width: 15em; padding: 8px 10px; }
-  .lang-warn { color: var(--err); font-weight: 600; font-size: 14px; margin: -12px 0 16px; }
-  .tag.custom-lang { color: var(--err); border-color: color-mix(in srgb, var(--err) 60%, transparent); }
-  .logout { font-size: 13px; color: var(--muted); }
-
-  .tabs, .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tabs { margin-bottom: 14px; }
-  .tabs button, .chips button { padding: 6px 14px; font-size: 14px; border-radius: 999px; background: none; color: var(--muted);
-    border: 1px solid var(--line); }
-  .tabs button:hover, .chips button:hover { color: var(--fg); }
-  .tabs button[aria-selected="true"], .chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .chips { margin: 0 0 10px; }
-  .chips .n { opacity: .7; margin-left: 4px; font-variant-numeric: tabular-nums; }
-
-  .kind-doc { --k: #2e8b57; } .kind-image { --k: #8e44ad; } .kind-text { --k: #c27c0e; } .kind-pdf { --k: #c0392b; }
-  textarea { width: 100%; min-height: 160px; padding: 12px 14px; font: inherit; line-height: 1.6; resize: vertical;
-    border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
-  .text-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
-  .text-actions .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .tag.kind { color: color-mix(in srgb, var(--k) 70%, var(--fg)); border-color: color-mix(in srgb, var(--k) 45%, transparent);
-    background: color-mix(in srgb, var(--k) 10%, transparent); }
-  .thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--line); }
-
-  @media (max-width: 520px) { .row { flex-direction: column; } .top { align-items: stretch; } }
-  @media (prefers-reduced-motion: reduce) { .bar.indeterminate > div { animation: none; } }
-</style>
+<link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
 <main>
   <header class="top">
     <h1><img class="logo" src="/favicon.svg" alt="">PEPAR</h1>
-    <div class="pickers">
-      <label class="model">번역할 언어
+    <nav class="top-nav">
+      {% if ocr_info.configured %}
+      <span class="tag {{ 'ok' if ocr_info.ok else 'custom-lang' }}" title="외부 OCR 서버 상태">OCR {{ '연결됨' if ocr_info.ok else '응답 없음' }}</span>
+      {% endif %}
+      <a href="/settings">설정</a>
+      {% if auth %}<a href="/logout">로그아웃</a>{% endif %}
+    </nav>
+  </header>
+
+  <div class="controls">
+    <div class="lang-pair">
+      <label>원문
+        <select name="src_lang" id="src-lang" form="form">
+          <option value="auto" selected>자동 감지</option>
+          {% for code, names in langs.items() %}
+          <option value="{{ code }}">{{ names[0] }}</option>
+          {% endfor %}
+          <option value="other">기타 (직접 입력)</option>
+        </select>
+      </label>
+      <input class="lang-text" name="src_lang_text" id="src-lang-text" form="form" maxlength="40" hidden
+        placeholder="예: 아랍어, 태국어" aria-label="원문 언어 직접 입력">
+      <button type="button" class="swap-btn" id="swap-lang" title="원문·번역 언어 바꾸기" aria-label="원문·번역 언어 바꾸기">⇄</button>
+      <label>번역
         <select name="lang" id="lang" form="form">
           {% for code, names in langs.items() %}
           <option value="{{ code }}" {% if code == default_lang %}selected{% endif %}>{{ names[0] }}</option>
@@ -112,19 +43,19 @@
         </select>
       </label>
       <input class="lang-text" name="lang_text" id="lang-text" form="form" maxlength="40" hidden
-        placeholder="예: 베트남어, Thai, 경상도 사투리" aria-label="번역할 언어 직접 입력">
-      <label class="model">모델
-        <select name="model" id="model" form="form">
-          {% for m in models %}
-          <option value="{{ m.id }}" data-vision="{{ '1' if m.vision else ('?' if m.vision is none else '') }}" {% if m.id == default_model %}selected{% endif %}>{{ m.id }}{% if m.loaded %} · 로드됨{% endif %}{% if m.vision %} · 이미지{% endif %}</option>
-          {% endfor %}
-        </select>
-      </label>
-      {% if auth %}<a class="logout" href="/logout">로그아웃</a>{% endif %}
+        placeholder="예: 베트남어, Thai" aria-label="번역할 언어 직접 입력">
     </div>
-  </header>
-  <p class="lang-warn" id="lang-warn" role="note" hidden>⚠ 직접 입력한 언어는 지원이 불안정합니다. 모델이 언어를 잘못 알아듣거나, 번역이 섞이거나, 번역에 실패할 수 있습니다.</p>
-  {% if models_error %}<p class="hint warn" style="margin:-12px 0 16px">{{ models_error }}</p>{% endif %}
+    <label class="model-picker">모델
+      <select name="model" id="model" form="form">
+        {% for m in models %}
+        <option value="{{ m.id }}" data-vision="{{ '1' if m.vision else ('?' if m.vision is none else '') }}" {% if m.id == default_model %}selected{% endif %}>{{ m.id }}{% if m.loaded %} · 로드됨{% endif %}{% if m.vision %} · 이미지{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+
+  <p class="lang-warn" id="lang-warn" role="note" hidden>⚠ 직접 입력한 언어는 지원이 불안정합니다. OCR 미지원 언어는 비전 모델(VLM)로 전환됩니다.</p>
+  {% if models_error %}<p class="hint warn" style="margin:-4px 0 14px">{{ models_error }}</p>{% endif %}
 
   <div class="card">
     <div class="tabs" role="tablist" aria-label="번역할 대상">
@@ -136,7 +67,7 @@
     <form action="/open" method="get" id="form">
       <div id="panel-url">
         <div class="row">
-          <input name="url" required autofocus placeholder="URL">
+          <input name="url" required autofocus placeholder="URL 또는 arXiv ID">
           <button type="submit">번역</button>
         </div>
       </div>
@@ -151,7 +82,7 @@
           <input name="pdf_url" id="pdf-url" placeholder="또는 PDF 링크 (PDF.js·Google 문서 뷰어 링크도 됩니다)">
           <button type="submit" class="secondary" id="pdf-url-submit" formnovalidate>링크 번역</button>
         </div>
-        <p class="hint">글자를 고를 수 있는 PDF는 어떤 모델로도 됩니다. 스캔본 쪽은 「· 이미지」가 붙은 모델이 필요합니다.</p>
+        <p class="hint">글자를 고를 수 있는 PDF는 어떤 모델로도 됩니다. 스캔본 쪽은 외부 OCR 서버 또는 「· 이미지」 모델을 사용합니다.</p>
       </div>
       <div id="panel-image" hidden>
         <div class="row">
@@ -160,7 +91,8 @@
           <button type="submit" class="secondary" id="image-submit" formaction="/upload" formmethod="post"
             formenctype="multipart/form-data" formnovalidate>이미지 번역</button>
         </div>
-        <p class="hint warn" id="vision-warn" hidden>이 모델은 이미지를 읽지 못합니다. 「· 이미지」가 붙은 모델을 고르세요.</p>
+        <p class="hint" id="ocr-hint"></p>
+        <p class="hint warn" id="vision-warn" hidden>이 모델은 이미지를 읽지 못합니다. 「· 이미지」가 붙은 모델을 고르거나 설정에서 OCR 서버·폴백 모델을 지정하세요.</p>
       </div>
       <div id="panel-text" hidden>
         <textarea name="text" id="text" maxlength="{{ text_max }}" placeholder="번역할 글을 붙여넣으세요. 빈 줄로 문단을 나눕니다."></textarea>
@@ -190,6 +122,7 @@
     <ul id="docs"></ul>
   </section>
 </main>
+
 <dialog id="retranslate">
   <form method="dialog">
     <h3 id="retranslate-title"></h3>
@@ -211,449 +144,14 @@
     </div>
   </form>
 </dialog>
-<script>
-(() => {
-  const sel = document.getElementById('model');
-  try {
-    const last = localStorage.getItem('pepar-model');
-    if (last && [...sel.options].some(o => o.value === last)) sel.value = last;
-  } catch {}
-  sel.addEventListener('change', () => { try { localStorage.setItem('pepar-model', sel.value); } catch {} });
-  const langSel = document.getElementById('lang');
-  try {
-    const last = localStorage.getItem('pepar-lang');
-    if (last && [...langSel.options].some(o => o.value === last)) langSel.value = last;
-  } catch {}
-  langSel.addEventListener('change', () => { try { localStorage.setItem('pepar-lang', langSel.value); } catch {} });
-  const langText = document.getElementById('lang-text');
-  try { langText.value = localStorage.getItem('pepar-lang-text') || ''; } catch {}
-  langText.addEventListener('input', () => { try { localStorage.setItem('pepar-lang-text', langText.value); } catch {} });
-  const showCustom = () => {
-    const custom = langSel.value === 'other';
-    langText.hidden = !custom;
-    langText.disabled = !custom;
-    document.getElementById('lang-warn').hidden = !custom;
-  };
-  langSel.addEventListener('change', () => { showCustom(); if (langSel.value === 'other') langText.focus(); });
-  showCustom();
-  const DEFAULT_LANG = {{ default_lang|tojson }};
-  // 모델 칸 (서버의 slot_for와 같다)
-  const slotOf = (model, lang) => lang === DEFAULT_LANG ? model : `${model}@${lang}`;
-  const langTag = (lang, name, custom) => lang && lang !== DEFAULT_LANG
-    ? el('span', { className: custom ? 'tag custom-lang' : 'tag', textContent: name, title: custom ? '직접 입력한 언어 (지원 불안정)' : '' })
-    : null;
 
-  const $ = id => document.getElementById(id);
-
-  const setTab = name => {
-    for (const b of document.querySelectorAll('.tabs [data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-    $('panel-url').hidden = name !== 'url';
-    $('panel-pdf').hidden = name !== 'pdf';
-    $('panel-image').hidden = name !== 'image';
-    $('panel-text').hidden = name !== 'text';
-    updateVisionWarn();
-    try { localStorage.setItem('pepar-tab', name); } catch {}
-  };
-  // data-vision: '1' 읽음, '' 못 읽음, '?' 모름
-  const updateVisionWarn = () => { $('vision-warn').hidden = !!sel.selectedOptions[0]?.dataset.vision || !sel.options.length; };
-  for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => setTab(b.dataset.tab));
-  sel.addEventListener('change', updateVisionWarn);
-  try { const t = localStorage.getItem('pepar-tab'); if (['pdf', 'image', 'text'].includes(t)) setTab(t); } catch {}
-
-  const textArea = $('text');
-  const TEXT_MAX = {{ text_max }};
-  const showCount = () => {
-    const n = textArea.value.length;
-    $('text-count').textContent = n ? `${n.toLocaleString()} / ${TEXT_MAX.toLocaleString()}자` : '';
-  };
-  try { textArea.value = localStorage.getItem('pepar-text-draft') || ''; } catch {}
-  textArea.addEventListener('input', () => { showCount(); try { localStorage.setItem('pepar-text-draft', textArea.value); } catch {} });
-  showCount();
-
-  const fileInput = $('image'), pdfInput = $('pdf');
-  const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-  const showFile = () => {
-    const f = fileInput.files[0];
-    $('file-label').textContent = f ? f.name : '이미지 선택 · 끌어놓기 · 붙여넣기';
-  };
-  const showPdf = () => {
-    const f = pdfInput.files[0];
-    $('pdf-label').textContent = f ? f.name : 'PDF 선택 · 끌어놓기';
-  };
-  const put = (input, f) => {
-    const dt = new DataTransfer();
-    dt.items.add(f);
-    input.files = dt.files;
-  };
-  const setFile = f => {
-    if (!f) return false;
-    if (isPdf(f)) { put(pdfInput, f); setTab('pdf'); showPdf(); return true; }
-    if (!f.type.startsWith('image/')) return false;
-    put(fileInput, f);
-    setTab('image');
-    showFile();
-    return true;
-  };
-  fileInput.addEventListener('change', showFile);
-  pdfInput.addEventListener('change', showPdf);
-  for (const drop of [$('drop'), $('drop-pdf')]) {
-    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); setFile(e.dataTransfer.files[0]); });
-  }
-  $('pdf-submit').addEventListener('click', e => {
-    if (!pdfInput.files.length) { e.preventDefault(); pdfInput.click(); }
-  });
-  $('pdf-url-submit').addEventListener('click', e => {
-    if (!$('pdf-url').value.trim()) { e.preventDefault(); $('pdf-url').focus(); }
-  });
-  // Enter가 문서 탭의 기본 버튼으로 가지 않도록
-  $('pdf-url').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); $('pdf-url-submit').click(); }
-  });
-  document.addEventListener('paste', e => {
-    const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
-    if (f && setFile(new File([f], f.name && f.name !== 'image.png' ? f.name : `붙여넣은 이미지 ${new Date().toLocaleString()}.png`, { type: f.type }))) e.preventDefault();
-  });
-  $('image-submit').addEventListener('click', e => {
-    if (!fileInput.files.length) { e.preventDefault(); fileInput.click(); return; }
-    if (!sel.selectedOptions[0]?.dataset.vision && !confirm(`${sel.value}은(는) 이미지를 읽지 못하는 모델로 보입니다. 그래도 보낼까요?`)) e.preventDefault();
-    // e2b·e4b는 글자 위치와 내용을 크게 틀린다
-    else if (/-e[24]b$/.test(sel.value) && !confirm(`${sel.value}은(는) 작은 모델이라 글자 위치와 내용이 부정확합니다. gemma4-12b를 권장합니다.\n그래도 ${sel.value}로 번역할까요?`)) e.preventDefault();
-  });
-  $('form').addEventListener('submit', e => {
-    if (langSel.value === 'other' && !langText.value.trim()) {
-      e.preventDefault();
-      langText.focus();
-      return;
-    }
-    if (e.submitter?.id === 'text-submit' && !textArea.value.trim()) {
-      e.preventDefault();
-      textArea.focus();
-      return;
-    }
-    e.preventDefault();
-    send(e.submitter || $('panel-url').querySelector('button[type="submit"]'));
-  });
-
-  const notice = (err, ...parts) => {
-    $('notice').className = err ? 'notice err' : 'notice';
-    $('notice').replaceChildren(...parts);
-  };
-  const openLink = href => el('a', { href, target: '_blank', textContent: '열기' });
-  const watching = new Map();
-
-  async function send(btn) {
-    const panel = btn.closest('[id^="panel-"]');
-    const method = (btn.getAttribute('formmethod') || 'get').toUpperCase();
-    const fd = new FormData();
-    fd.append('model', sel.value);
-    fd.append('lang', langSel.value);
-    if (langSel.value === 'other') fd.append('lang_text', langText.value);
-    for (const x of panel.querySelectorAll('input[name], textarea[name]')) {
-      if (x.type === 'file') { if (method === 'POST' && x.files[0]) fd.append(x.name, x.files[0]); }
-      else fd.append(x.name, x.value);
-    }
-    let url = btn.getAttribute('formaction') || $('form').getAttribute('action');
-    const init = { method, headers: { Accept: 'application/json' } };
-    if (method === 'GET') url += '?' + new URLSearchParams(fd); else init.body = fd;
-    btn.disabled = true;
-    notice(false, '보내는 중…');
-    try {
-      const r = await fetch(url, init);
-      if (r.status === 401) { location.reload(); return; }
-      const data = await r.json().catch(() => ({ error: `요청을 처리하지 못했습니다 (HTTP ${r.status}).` }));
-      if (!r.ok || data.error) throw new Error(data.error || `HTTP ${r.status}`);
-      if (data.status === 'done') {
-        notice(false, '이미 번역한 문서입니다 · ', openLink(data.href));
-      } else {
-        notice(false, data.status === 'running' ? '이미 번역 중입니다. 아래 「번역 중」에서 확인하세요.'
-                                                : '번역을 시작했습니다. 아래 「번역 중」에서 확인하세요.');
-        watching.set(`${data.model}/${data.key}`, data.href);
-        clearPanel(panel);
-      }
-      pollNow();
-    } catch (err) {
-      notice(true, err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  function clearPanel(panel) {
-    for (const x of panel.querySelectorAll('input[name], textarea[name]')) x.value = '';
-    showFile(); showPdf(); showCount();
-    if (panel.contains(textArea)) { try { localStorage.removeItem('pepar-text-draft'); } catch {} }
-  }
-  const el = (tag, props = {}, ...kids) => {
-    const e = document.createElement(tag);
-    Object.assign(e, props);
-    for (const k of kids) if (k != null) e.append(k);
-    return e;
-  };
-  const dur = s => s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.round(s % 3600 / 60)}분`
-                 : s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`;
-  const host = u => { try { return new URL(u).hostname; } catch { return u || ''; } };
-  const kindOf = x => x.kind || (x.key.startsWith('i-') ? 'image' : x.key.startsWith('t-') ? 'text' : x.key.startsWith('p-') ? 'pdf' : 'doc');
-  const KIND_LABEL = { doc: '문서', pdf: 'PDF', image: '이미지', text: '텍스트' };
-  const UNIT = { doc: '블록', pdf: '문단', image: '라벨', text: '블록' };
-  const sourceOf = (key, url) => key.startsWith('w-') ? host(url) : 'arXiv';
-  const kindTag = x => el('span', { className: `tag kind kind-${kindOf(x)}`, textContent: KIND_LABEL[kindOf(x)] });
-
-  function when(iso) {
-    const d = new Date(iso), s = (Date.now() - d) / 1000;
-    const rel = s < 60 ? '방금' : s < 3600 ? `${Math.floor(s / 60)}분 전` : s < 86400 ? `${Math.floor(s / 3600)}시간 전`
-              : s < 86400 * 30 ? `${Math.floor(s / 86400)}일 전` : null;
-    const abs = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} `
-              + `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    return rel ? `${rel} (${abs})` : abs;
-  }
-
-  function highlight(text, terms) {
-    const frag = document.createDocumentFragment();
-    const ts = terms.filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    if (!ts.length) { frag.append(text); return frag; }
-    const re = new RegExp(`(${ts.join('|')})`, 'gi');
-    text.split(re).forEach((part, i) => frag.append(i % 2 ? el('mark', { textContent: part }) : part));
-    return frag;
-  }
-
-  let jobKeys = new Set();
-
-  function renderJobs(jobs) {
-    $('jobs-section').hidden = !jobs.length;
-    $('jobs-count').textContent = jobs.length ? `${jobs.length}개` : '';
-    $('jobs').replaceChildren(...jobs.map(j => {
-      const href = `/view/${encodeURIComponent(j.model)}/${encodeURIComponent(j.key)}`;
-      const bar = el('div', { className: 'bar' }, el('div'));
-      let status;
-      if (j.stage === 'error') {
-        bar.hidden = true;
-        const dismiss = el('button', { type: 'button', className: 'more', textContent: '×', title: '닫기' });
-        dismiss.addEventListener('click', async () => {
-          await fetch(`/api/jobs/${encodeURIComponent(j.model)}/${encodeURIComponent(j.key)}`, { method: 'DELETE' }).catch(() => {});
-          pollNow();
-        });
-        status = el('span', { className: 'err' }, `실패: ${j.message} · `, el('a', { href, target: '_blank', textContent: '다시 시도' }), ' ', dismiss);
-      } else if (j.stage === 'queued') {
-        bar.classList.add('queued');
-        bar.firstChild.style.width = '0%';
-        const w = j.wait ? ` · 약 ${dur(j.wait)}${j.wait_partial ? ' 이상' : ''} 뒤 시작` : '';
-        status = `대기 중 · 앞선 작업 ${j.ahead}개${w}`;
-      } else if (j.stage === 'reading') {
-        if (j.total > 1 && j.done) bar.firstChild.style.width = j.done / j.total * 100 + '%'; else bar.classList.add('indeterminate');
-        status = '이미지에서 글자를 읽는 중…' + (j.total > 1 ? ` ${j.done} / ${j.total} 조각` : '');
-      } else if (j.stage === 'fetching' || (j.stage === 'translating' && !j.total)) {
-        bar.classList.add('indeterminate');
-        status = '원문을 가져오는 중…';
-      } else {
-        const pct = j.total ? j.done / j.total * 100 : 0;
-        if (j.done === 0) bar.classList.add('indeterminate'); else bar.firstChild.style.width = pct + '%';
-        status = j.done === 0 ? `0 / ${j.total} 블록`
-               : `${j.done} / ${j.total} 블록 (${Math.round(pct)}%)` + (j.eta != null ? ` · 남은 시간 약 ${dur(j.eta)}` : '');
-      }
-      if (j.stage !== 'error') {
-        const stop = el('button', { type: 'button', className: 'linkbtn', textContent: j.cancelling ? '취소 중…' : '취소', disabled: !!j.cancelling });
-        stop.addEventListener('click', async () => {
-          stop.disabled = true;
-          await fetch(`/api/jobs/${encodeURIComponent(j.model)}/${encodeURIComponent(j.key)}`, { method: 'DELETE' }).catch(() => {});
-          pollNow();
-        });
-        status = el('span', {}, status, ' · ', stop);
-      }
-      return el('li', {},
-        el('a', { href, target: '_blank', textContent: j.title || j.url || j.key }),
-        el('div', { className: 'meta' },
-          kindTag(j),
-          kindOf(j) === 'doc' || (kindOf(j) === 'pdf' && !j.key.startsWith('p-')) ? el('span', { textContent: sourceOf(j.key, j.url) }) : null,
-          el('span', { className: 'tag', textContent: j.llm || j.model }),
-          langTag(j.lang, j.lang_name, j.custom_lang)),
-        bar,
-        el('div', { className: 'status' }, status));
-    }));
-  }
-
-  async function pollJobs() {
-    let jobs = [];
-    try {
-      const r = await fetch('/api/jobs');
-      if (r.status === 401) { location.reload(); return; }
-      jobs = await r.json();
-    } catch {}
-    const active = jobs.filter(j => j.stage !== 'error');
-    const now = new Set(active.map(j => `${j.model}/${j.key}`));
-    for (const [k, href] of watching) {
-      if (now.has(k)) continue;
-      const failed = jobs.find(j => `${j.model}/${j.key}` === k && j.stage === 'error');
-      if (failed) notice(true, `번역에 실패했습니다: ${failed.message}`);
-      else notice(false, '번역이 끝났습니다 · ', openLink(href));
-      watching.delete(k);
-    }
-    if ([...jobKeys].some(k => !now.has(k))) loadDocs();
-    jobKeys = now;
-    renderJobs(jobs);
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(pollJobs, active.length ? 2000 : 5000);
-  }
-  let pollTimer;
-  const pollNow = () => { clearTimeout(pollTimer); pollJobs(); };
-
-  let docs = [];
-  let contentHits = new Map();
-  let searchSeq = 0;
-
-  async function loadDocs() {
-    try { docs = await (await fetch('/api/docs')).json(); } catch { docs = []; }
-    renderDocs();
-  }
-
-  let kinds = new Set(Object.keys(KIND_LABEL));
-  try { const s = JSON.parse(localStorage.getItem('pepar-kinds')); if (Array.isArray(s)) kinds = new Set(s.filter(k => k in KIND_LABEL)); } catch {}
-  for (const b of document.querySelectorAll('#kind-filter [data-kind]')) b.addEventListener('click', () => {
-    kinds.has(b.dataset.kind) ? kinds.delete(b.dataset.kind) : kinds.add(b.dataset.kind);
-    try { localStorage.setItem('pepar-kinds', JSON.stringify([...kinds])); } catch {}
-    renderDocs();
-  });
-
-  function renderDocs() {
-    const q = $('search').value.trim().toLowerCase();
-    const terms = q.split(/\s+/).filter(Boolean);
-    const matched = docs.filter(d => {
-      if (!terms.length) return true;
-      const hay = `${d.title} ${d.where} ${KIND_LABEL[kindOf(d)]} ${d.model} ${d.lang_name} ${d.url} ${d.key}`.toLowerCase();
-      return terms.every(t => hay.includes(t)) || contentHits.has(`${d.model}/${d.key}`);
-    });
-    const counts = { doc: 0, pdf: 0, image: 0, text: 0 };
-    for (const d of matched) counts[kindOf(d)]++;
-    for (const b of document.querySelectorAll('#kind-filter [data-kind]')) {
-      b.setAttribute('aria-pressed', String(kinds.has(b.dataset.kind)));
-      b.querySelector('.n').textContent = counts[b.dataset.kind];
-    }
-    const shown = matched.filter(d => kinds.has(kindOf(d)));
-    $('docs-count').textContent = terms.length || kinds.size < Object.keys(KIND_LABEL).length ? `${shown.length} / ${docs.length}개` : `${docs.length}개`;
-    if (!shown.length) {
-      const msg = !docs.length ? '아직 번역한 문서가 없습니다.' : !kinds.size ? '표시할 종류를 하나 이상 켜 주세요.'
-                : terms.length ? '검색 결과가 없습니다.' : '선택한 종류의 번역 결과가 없습니다.';
-      $('docs').replaceChildren(el('li', { className: 'empty', textContent: msg }));
-      return;
-    }
-    $('docs').replaceChildren(...shown.map(d => {
-      const hit = contentHits.get(`${d.model}/${d.key}`);
-      const kind = kindOf(d);
-      const meta = el('div', { className: 'meta' },
-        kindTag(d),
-        kind === 'doc' || (kind === 'pdf' && !d.key.startsWith('p-')) ? el('span', { textContent: d.where }) : null,
-        el('span', { className: 'tag', textContent: d.llm }),
-        langTag(d.lang, d.lang_name, d.custom_lang),
-        el('span', { textContent: when(d.translated_at), title: '번역한 시각' }));
-      if (d.blocks) meta.append(el('span', { textContent: `${d.blocks}${kind === 'image' ? '개 라벨' : UNIT[kind]}` + (d.seconds ? ` · ${dur(d.seconds)} 소요` : '') }));
-      if (d.failed) meta.append(el('span', { className: 'warn' }, `실패 ${d.failed}${UNIT[kind]} · `,
-        el('a', { href: '#', textContent: '재번역', title: '실패한 항목만 다시 번역', onclick: e => { e.preventDefault(); retranslate(d, true); } })));
-      const more = el('button', { className: 'more', type: 'button', textContent: '⋯', title: '더 보기' });
-      more.setAttribute('aria-haspopup', 'menu');
-      more.setAttribute('aria-expanded', 'false');
-      more.addEventListener('click', e => { e.stopPropagation(); openMenu(more, d); });
-      return el('li', {},
-        kind === 'image' ? el('img', { className: 'thumb', src: `/image/${encodeURIComponent(d.key)}`, loading: 'lazy', alt: '' })
-          : kind === 'pdf' ? el('img', { className: 'thumb', src: `/pdf/${encodeURIComponent(d.key)}/1.png`, loading: 'lazy', alt: '', style: 'object-position: top' }) : null,
-        el('div', { className: 'body' },
-          el('a', { href: docHref(d), target: '_blank' }, highlight(d.title, terms)),
-          meta,
-          hit ? el('div', { className: 'snippet' }, highlight(hit.snippet, [q]), hit.count > 1 ? ` (${hit.count}곳)` : '') : null),
-        more);
-    }));
-  }
-
-  const docHref = (d, q = '') => `/view/${encodeURIComponent(d.model)}/${encodeURIComponent(d.key)}${q}`;
-
-  let menu = null;
-  function closeMenu() {
-    if (!menu) return;
-    menu.anchor.setAttribute('aria-expanded', 'false');
-    menu.remove();
-    menu = null;
-  }
-  function openMenu(anchor, d) {
-    const same = menu && menu.anchor === anchor;
-    closeMenu();
-    if (same) return;
-    menu = el('div', { className: 'menu', role: 'menu' },
-      el('a', { href: docHref(d), target: '_blank', textContent: '열기' }),
-      d.failed ? el('button', { type: 'button', textContent: `실패 ${d.failed}${UNIT[kindOf(d)]}만 다시 번역`, onclick: () => { closeMenu(); retranslate(d, true); } }) : null,
-      el('button', { type: 'button', textContent: '전체 다시 번역', onclick: () => { closeMenu(); retranslate(d, false); } }),
-      el('button', { type: 'button', className: 'danger', textContent: '삭제…', onclick: () => { closeMenu(); confirmDelete(d); } }));
-    menu.anchor = anchor;
-    anchor.setAttribute('aria-expanded', 'true');
-    document.body.append(menu);
-    const r = anchor.getBoundingClientRect();
-    const left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8));
-    menu.style.left = left + scrollX + 'px';
-    menu.style.top = r.bottom + scrollY + 4 + 'px';
-    menu.querySelector('a, button').focus();
-  }
-  document.addEventListener('click', e => { if (menu && !menu.contains(e.target)) closeMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-  addEventListener('resize', closeMenu);
-
-  function retranslate(d, failedOnly) {
-    const dlg = $('retranslate'), pick = $('retranslate-model');
-    const image = kindOf(d) === 'image';
-    $('retranslate-title').textContent = failedOnly ? `실패한 ${UNIT[kindOf(d)]}만 다시 번역` : '전체 다시 번역';
-    $('retranslate-text').textContent = `“${d.title}”`;
-    pick.replaceChildren(...[...sel.options].map(o => {
-      const opt = el('option', { value: o.value, textContent: o.textContent });
-      opt.disabled = image && !o.dataset.vision;
-      return opt;
-    }));
-    pick.value = d.llm;
-    if (pick.selectedOptions[0]?.disabled) pick.selectedIndex = [...pick.options].findIndex(o => !o.disabled);
-    dlg.returnValue = '';
-    dlg.onclose = () => {
-      if (dlg.returnValue !== 'ok' || !pick.value) return;
-      location.href = failedOnly
-        ? docHref(d, '?retry_failed=1' + (pick.value !== d.llm ? `&with=${encodeURIComponent(pick.value)}` : ''))
-        : docHref({ model: slotOf(pick.value, d.lang), key: d.key }, '?retranslate=1');
-    };
-    dlg.showModal();
-  }
-
-  function confirmDelete(d) {
-    const dlg = $('confirm-delete');
-    $('confirm-text').textContent = `“${d.title}” (${d.llm}${d.lang !== DEFAULT_LANG ? ' · ' + d.lang_name : ''}) 번역을 삭제합니다. 되돌릴 수 없습니다.`;
-    dlg.returnValue = '';
-    dlg.onclose = async () => {
-      if (dlg.returnValue !== 'ok') return;
-      try {
-        const r = await fetch(`/api/docs/${encodeURIComponent(d.model)}/${encodeURIComponent(d.key)}`, { method: 'DELETE' });
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
-      } catch (err) {
-        alert('삭제하지 못했습니다: ' + err.message);
-      }
-      contentHits.delete(`${d.model}/${d.key}`);
-      loadDocs();
-    };
-    dlg.showModal();
-  }
-
-  let timer;
-  $('search').addEventListener('input', () => {
-    renderDocs();
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const q = $('search').value.trim();
-      const seq = ++searchSeq;
-      let hits = [];
-      if (q.length >= 2) { try { hits = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json(); } catch {} }
-      if (seq !== searchSeq) return;
-      contentHits = new Map(hits.map(h => [`${h.model}/${h.key}`, h]));
-      renderDocs();
-    }, 300);
-  });
-
-  loadDocs();
-  pollJobs();
-  setInterval(renderDocs, 60000);
-})();
-</script>
+<script id="pepar-init" type="application/json">{{ {
+  "defaultLang": default_lang,
+  "defaultSrcLang": default_src_lang,
+  "textMax": text_max,
+  "ocrInfo": ocr_info,
+  "ocrFallbackModel": ocr_fallback_model
+}|tojson }}</script>
+<script src="/assets/index.js"></script>
 </body>
 </html>

@@ -4,3 +4,11 @@ class PeparError(Exception):
 
 class LLMUnavailable(PeparError):
     pass
+
+
+class OCRUnavailable(PeparError):
+    pass
+
+
+class Cancelled(Exception):
+    pass

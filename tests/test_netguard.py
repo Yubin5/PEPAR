@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pepar"))
+import config  # noqa: E402
 import netguard  # noqa: E402
 import translator  # noqa: E402
 from errors import PeparError  # noqa: E402
@@ -104,24 +105,25 @@ class LoadWebTest(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        self._saved = dict(translator.settings)
+        self._saved = dict(config.settings)
 
     def tearDown(self):
-        translator.settings.update(self._saved)
+        config.settings.clear()
+        config.settings.update(self._saved)
 
     def load(self, **kw):
         src = translator.Source("web", "w-000000000000", self.url)
         return translator.load_web(src, **kw)
 
     def test_private_url_rejected_unless_allowed(self):
-        translator.settings["allow_private_urls"] = False
+        config.settings["allow_private_urls"] = False
         with self.assertRaises(PeparError):
             self.load(keep_scripts=False)
-        translator.settings["allow_private_urls"] = True
+        config.settings["allow_private_urls"] = True
         self.assertIn("Hello there", str(self.load(keep_scripts=False).soup))
 
     def test_scripts_removed_or_kept(self):
-        translator.settings["allow_private_urls"] = True
+        config.settings["allow_private_urls"] = True
         self.assertNotIn("alert(1)", str(self.load(keep_scripts=False).soup))
         self.assertIn("alert(1)", str(self.load(keep_scripts=True).soup))
 

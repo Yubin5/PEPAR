@@ -5,6 +5,12 @@ port = 8000
 # llama.cpp server: address and port are enough (/v1/chat/completions is added).
 llm_url = "http://127.0.0.1:8080"
 
+# external OCR server (optional, e.g. http://127.0.0.1:8780). Empty = use vision LLM OCR.
+ocr_url = ""
+
+# vision model ID used when OCR is not configured, does not support the source language, or has low confidence.
+ocr_fallback_model = ""
+
 cache_dir = "cache"
 
 # login password. Empty = no authentication. 5 wrong tries lock an IP for 15 minutes.

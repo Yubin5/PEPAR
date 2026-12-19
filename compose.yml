@@ -2,12 +2,28 @@ services:
   pepar:
     build: .
     init: true
-    # 주소·포트는 config.toml을 따르고, 127.0.0.1에만 열린 LLM 서버에도 닿는다
+    # 주소·포트는 config.toml을 따르고, 127.0.0.1에만 열린 LLM·OCR 서버에도 닿는다
     network_mode: host
     volumes:
       - pepar-cache:/app/cache
       # 파일 하나를 연결하면 그 파일이 없을 때 Docker가 빈 폴더를 만든다: 폴더째 연결
       - .:/app/conf:ro
     restart: unless-stopped
+
+  # 선택 OCR 서버 (PaddleOCR PP-OCRv5 ONNX): docker compose --profile ocr up -d
+  ocr:
+    build: ./ocr-server
+    profiles: ["ocr"]
+    init: true
+    network_mode: host
+    environment:
+      OCR_HOST: "127.0.0.1"
+      OCR_PORT: "8780"
+      OCR_MODEL_TYPE: "mobile"
+    volumes:
+      - pepar-ocr-models:/models
+    restart: unless-stopped
+
 volumes:
   pepar-cache:
+  pepar-ocr-models:

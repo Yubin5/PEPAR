@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 · PEPAR</title>
+{% include "base.css.html" %}
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1><img class="logo" src="/favicon.svg" alt="">설정</h1>
+    <nav class="top-nav">
+      <a href="/">← PEPAR</a>
+      {% if auth %}<a href="/logout">로그아웃</a>{% endif %}
+    </nav>
+  </header>
+
+  <div class="card">
+    <form id="settings-form" class="settings-grid">
+      <div class="field">
+        <label class="field-title" for="llm-url">LLM 서버 API 주소 (llama.cpp / OpenAI 호환)</label>
+        <div class="row">
+          <input id="llm-url" name="llm_url" type="url" required value="{{ snapshot.llm_url }}" placeholder="http://127.0.0.1:8080">
+          <button type="button" class="secondary" id="test-llm">연결 테스트</button>
+        </div>
+        <p class="field-help">주소와 포트만 적어도 <code>/v1/chat/completions</code>가 자동으로 붙습니다.</p>
+        <p class="test-result" id="llm-test-result">
+          {% if models_error %}<span class="err">{{ models_error }}</span>{% else %}<span class="ok-text">현재 연결됨 · 모델 {{ models|length }}개</span>{% endif %}
+        </p>
+      </div>
+
+      <div class="field">
+        <label class="field-title" for="ocr-url">외부 OCR 서버 API 주소 (PaddleOCR / RapidOCR)</label>
+        <div class="row">
+          <input id="ocr-url" name="ocr_url" type="url" value="{{ snapshot.ocr_url }}" placeholder="예: http://127.0.0.1:8780 (비우면 비전 LLM OCR 사용)">
+          <button type="button" class="secondary" id="test-ocr">연결 테스트</button>
+        </div>
+        <p class="field-help">
+          주소와 포트만 적어도 <code>/ocr</code>이 붙습니다. 연결하면 텍스트 전용 모델로도 이미지·스캔 PDF를 번역할 수 있고, 비워 두면 비전 모델을 씁니다.
+        </p>
+        <p class="test-result" id="ocr-test-result">
+          {% if not ocr_info.configured %}
+            <span>미설정 (비전 LLM OCR 사용 중)</span>
+          {% elif ocr_info.ok %}
+            <span class="ok-text">연결됨 ({{ ocr_info.engine }}{% if ocr_info.supported_langs %} · 지원 언어: {{ ocr_info.supported_langs|join(', ') }}{% endif %})</span>
+          {% else %}
+            <span class="err">연결 실패: {{ ocr_info.error or '응답 없음' }}</span>
+          {% endif %}
+        </p>
+      </div>
+
+      <div class="field">
+        <label class="field-title" for="ocr-fallback-model">VLM 폴백 모델 (선택)</label>
+        <input id="ocr-fallback-model" name="ocr_fallback_model" list="vision-models" value="{{ snapshot.ocr_fallback_model }}"
+          placeholder="비우면 현재 선택 모델(또는 서버의 비전 모델) 자동 사용">
+        <datalist id="vision-models">
+          {% for m in models if m.vision %}
+          <option value="{{ m.id }}">
+          {% endfor %}
+        </datalist>
+        <p class="field-help">
+          OCR이 지원하지 않는 원문 언어를 골랐거나 자동 감지에서 인식이 안 될 때 대신 쓸 비전 모델입니다.
+        </p>
+      </div>
+
+      <div class="field">
+        <span class="field-title">웹페이지 수집 옵션</span>
+        <label class="check-row">
+          <input type="checkbox" id="allow-private-urls" {% if snapshot.allow_private_urls %}checked{% endif %}>
+          <span>사설/내부망 URL 번역 허용 (<code>allow_private_urls</code>)</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="keep-scripts" {% if snapshot.keep_scripts %}checked{% endif %}>
+          <span>웹페이지 원본 JavaScript 유지 (<code>keep_scripts</code>)</span>
+        </label>
+      </div>
+
+      <div class="actions-bar">
+        <div class="row">
+          <button type="submit" id="save-btn">설정 저장</button>
+          <button type="button" class="secondary" id="reset-btn">기본값으로 되돌리기</button>
+        </div>
+      </div>
+      <p class="notice" id="save-status" role="status"></p>
+    </form>
+  </div>
+
+  <section>
+    <h2>서버 설정 (읽기 전용 · config.toml / 환경 변수)</h2>
+    <div class="card">
+      <dl class="kv">
+        <dt>수신 주소 (host)</dt><dd>{{ snapshot.readonly.host|join(', ') }}</dd>
+        <dt>포트 (port)</dt><dd>{{ snapshot.readonly.port }}</dd>
+        <dt>캐시 경로</dt><dd>{{ snapshot.readonly.cache_dir }}</dd>
+        <dt>비밀번호 인증</dt><dd>{{ '사용 중' if snapshot.readonly.auth_enabled else '미사용' }}</dd>
+        <dt>신뢰 프록시</dt><dd>{{ snapshot.readonly.trusted_proxies|join(', ') if snapshot.readonly.trusted_proxies else '(없음)' }}</dd>
+      </dl>
+      <p class="hint">웹에서 변경한 API 주소·옵션은 캐시 폴더의 <code>settings.json</code>에 저장되어 재시작 후에도 유지됩니다.</p>
+    </div>
+  </section>
+</main>
+<script src="/assets/settings.js"></script>
+</body>
+</html>

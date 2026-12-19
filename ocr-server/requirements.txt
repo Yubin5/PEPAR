@@ -1,0 +1,4 @@
+rapidocr>=3.0.0
+onnxruntime>=1.19.0
+pillow>=11.0.0
+numpy>=1.26.0

@@ -6,3 +6,5 @@ cache
 config.toml
 tests
 presentation
+ocr-server
+docs

@@ -3,8 +3,12 @@ import time
 import unittest
 
 from _app import pepar  # noqa: E402
+import jobs  # noqa: E402
+import layout  # noqa: E402
+import llm  # noqa: E402
 import pdfdoc  # noqa: E402
 import pypdfium2 as pdfium  # noqa: E402
+import storage  # noqa: E402
 import translator  # noqa: E402
 
 
@@ -46,7 +50,7 @@ class PageLinesTest(unittest.TestCase):
         self.assertEqual([ln["text"] for ln in lines][0], "A Short Title")
         self.assertEqual(maths, [])
         W, H = page.get_size()
-        blocks = pepar.ocr._blocks(lines, W, H, paragraphs=True)
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
         self.assertEqual(blocks[1]["text"], "This is the first line of a paragraph that is long enough and this line continues the same paragraph.")
         self.assertEqual(blocks[1]["lines"], 2)
 
@@ -59,7 +63,7 @@ class PageLinesTest(unittest.TestCase):
         page = pdf[0]
         W, H = page.get_size()
         lines, maths = pdfdoc.page_lines(page)
-        labels = pdfdoc.finish(pepar.ocr._blocks(lines, W, H, paragraphs=True), maths)
+        labels = pdfdoc.finish(layout.group_blocks(lines, W, H, paragraphs=True), maths)
         prose, eq = labels
         self.assertEqual(prose["src"], "Let the matrix <x0/> be learned during training of the model.")
         self.assertEqual(prose["math"], [[["W", "i"], ["Q", "i^"]]])
@@ -76,20 +80,144 @@ class PageLinesTest(unittest.TestCase):
         with self.assertRaises(translator.PeparError):
             pdfdoc.check(b"hello")
 
+    def test_indented_paragraphs_without_blank_gap_split_cleanly(self):
+        # Springer/LNCS처럼 빈 줄 없이 첫 줄 들여쓰기(+15pt)로만 문단을 나누는 경우
+        W, H = 612, 792
+        lines = [
+            {"text": "First paragraph line one fills the column width.", "size": 10.0, "box": [135/W, 200/H, 480/W, 209/H]},
+            {"text": "short end.", "size": 10.0, "box": [135/W, 212/H, 240/W, 221/H]},
+            {"text": "Second paragraph starts indented with same gap.", "size": 10.0, "box": [150/W, 224/H, 480/W, 233/H]},
+            {"text": "continuation returns to the left margin cleanly.", "size": 10.0, "box": [135/W, 236/H, 480/W, 245/H]},
+            {"text": "final short line.", "size": 10.0, "box": [135/W, 248/H, 260/W, 257/H]},
+        ]
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["lines"], 2)
+        self.assertEqual(blocks[1]["lines"], 3)
+        self.assertTrue(blocks[1]["text"].startswith("Second paragraph"))
+
+    def test_inline_math_height_spike_and_short_descenderless_line_stay_joined(self):
+        W, H = 612, 792
+        lines = [
+            {"text": "The two most commonly used attention functions are", "size": 10.0, "box": [108/W, 500/H, 504/W, 509/H]},
+            {"text": "of 1/sqrt(d_k). Additive attention computes using", "size": 10.0, "box": [108/W, 510/H, 504/W, 524/H]},
+            {"text": "a single hidden layer and is much faster for", "size": 10.0, "box": [108/W, 525/H, 504/W, 534/H]},
+            {"text": "values.", "size": 10.0, "box": [108/W, 536/H, 135/W, 542.5/H]},
+        ]
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0]["lines"], 4)
+        self.assertTrue(blocks[0]["text"].endswith("values."))
+
+    def test_hanging_indent_bullets_and_acronyms_do_not_shatter(self):
+        W, H = 612, 792
+        lines = [
+            {"text": "• First bullet item starts at the bullet margin and wraps", "size": 10.0, "box": [135/W, 100/H, 480/W, 109/H]},
+            {"text": "onto a hanging-indented second line cleanly.", "size": 10.0, "box": [152/W, 111/H, 420/W, 120/H]},
+            {"text": "• Second bullet item stays separate from the first", "size": 10.0, "box": [135/W, 122/H, 480/W, 131/H]},
+            {"text": "(SAM) acronym at start of continuation does not split.", "size": 10.0, "box": [152/W, 133/H, 450/W, 142/H]},
+        ]
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["lines"], 2)
+        self.assertEqual(blocks[1]["lines"], 2)
+        self.assertIn("(SAM)", blocks[1]["text"])
+
+    def test_table_cells_do_not_merge_vertically_across_rows(self):
+        W, H = 612, 792
+        lines = [
+            {"text": "Layer Type", "size": 10.0, "box": [120/W, 120/H, 180/W, 129/H]},
+            {"text": "Sequential", "size": 10.0, "box": [340/W, 120/H, 390/W, 129/H]},
+            {"text": "Operations", "size": 10.0, "box": [340/W, 131/H, 390/W, 140/H]},
+            {"text": "Self-Attention", "size": 10.0, "box": [120/W, 143/H, 190/W, 152/H]},
+            {"text": "O(1)", "size": 10.0, "box": [350/W, 143/H, 380/W, 152/H]},
+            {"text": "Recurrent", "size": 10.0, "box": [120/W, 155/H, 175/W, 164/H]},
+            {"text": "O(n)", "size": 10.0, "box": [350/W, 155/H, 380/W, 164/H]},
+        ]
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
+        texts = [b["text"] for b in blocks]
+        self.assertIn("Sequential Operations", texts)
+        self.assertIn("O(1)", texts)
+        self.assertIn("O(n)", texts)
+        self.assertIn("Self-Attention", texts)
+        self.assertIn("Recurrent", texts)
+
+    def test_two_column_reading_order(self):
+        W, H = 612, 792
+        lines = [
+            {"text": "Left paragraph one first line across left col.", "size": 10.0, "box": [40/W, 100/H, 285/W, 109/H]},
+            {"text": "Left paragraph one second line.", "size": 10.0, "box": [40/W, 111/H, 240/W, 120/H]},
+            {"text": "Right paragraph one first line across right col.", "size": 10.0, "box": [325/W, 100/H, 570/W, 109/H]},
+            {"text": "Right paragraph one second line.", "size": 10.0, "box": [325/W, 111/H, 520/W, 120/H]},
+            {"text": "Left paragraph two starts lower on left col.", "size": 10.0, "box": [40/W, 260/H, 285/W, 269/H]},
+            {"text": "Left paragraph two second line.", "size": 10.0, "box": [40/W, 271/H, 250/W, 280/H]},
+            {"text": "Right paragraph two starts lower on right col.", "size": 10.0, "box": [325/W, 260/H, 570/W, 269/H]},
+            {"text": "Right paragraph two second line.", "size": 10.0, "box": [325/W, 271/H, 520/W, 280/H]},
+        ]
+        blocks = layout.group_blocks(lines, W, H, paragraphs=True)
+        self.assertEqual([b["text"].split()[0] for b in blocks], ["Left", "Left", "Right", "Right"])
+
+    def test_equation_blocks_are_kept_and_prose_with_inline_math_is_translated(self):
+        # OCR / 비-CM 글꼴 수식도 단독 수식이면 번역에서 제외(keep=True)
+        for eq in (
+            "Attention(Q, K, V) = softmax(QKT / √dk)V",
+            "CrossBranchAttention (Fv, Fc) = Softmax QKT",
+            "P' = c · P + (1 − c) · Y.",
+            "L = Ls + λLc.",
+            "FFN(x) = max(0, xW1 + b1)W2 + b2",
+            "O(k · n · d2)",
+        ):
+            self.assertTrue(layout.is_equation_block(eq), eq)
+
+        # 인라인 수식이 섞인 일반 문장은 번역 대상(False)
+        for prose in (
+            "The encoder is composed of a stack of N = 6 identical layers.",
+            "The term Up represents the pixel uncertainty, defined as Up = 1 − σ(|P|).",
+            "In this work we employ h = 8 parallel attention layers.",
+            "where headi = Attention(QWQi, KWKi, VWVi)",
+        ):
+            self.assertFalse(layout.is_equation_block(prose), prose)
+
+    def test_cmbx_bold_math_and_subscript_dominated_cell_are_kept(self):
+        # CMBX10 굵은 벡터 기호(P, Y)가 수식(<xN/>)으로 보호되는지 확인
+        chars = [
+            {"ch": "P", "y2": 100, "size": 10.0, "font": "CMBX10", "space": False},
+            {"ch": "=", "y2": 100, "size": 10.0, "font": "CMR10", "space": True},
+            {"ch": "c", "y2": 100, "size": 10.0, "font": "CMMI10", "space": True},
+            {"ch": "·", "y2": 100, "size": 10.0, "font": "CMSY10", "space": True},
+            {"ch": "Y", "y2": 100, "size": 10.0, "font": "CMBX10", "space": True},
+        ]
+        maths = []
+        txt = pdfdoc._line_text(chars, cm_body=False, maths=maths)
+        labels = pdfdoc.finish([{"text": txt, "box": [0.3, 0.3, 0.6, 0.32], "lines": 1}], maths)
+        self.assertTrue(labels[0].get("keep"))
+        self.assertEqual(labels[0]["src"], "<x0/>")
+
+        # d_model처럼 첨자 글자가 본문 글자보다 많은 짧은 셀도 첨자로 인식
+        d_model = [
+            {"ch": "d", "y2": 100, "size": 10.0, "font": "CMMI10", "space": False},
+            *[{"ch": ch, "y2": 103, "size": 7.0, "font": "SFRM1000", "space": False} for ch in "model"],
+        ]
+        maths2 = []
+        txt2 = pdfdoc._line_text(d_model, cm_body=False, maths=maths2)
+        labels2 = pdfdoc.finish([{"text": txt2, "box": [0.2, 0.2, 0.25, 0.22], "lines": 1}], maths2)
+        self.assertTrue(labels2[0].get("keep"))
+        self.assertEqual(labels2[0]["src"], "<x0/>")
+
 
 class PdfUploadTest(unittest.TestCase):
     def setUp(self):
         self.client = pepar.app.test_client()
-        self._orig = translator.translate_batch
-        translator.translate_batch = lambda model, system, items, idxs: {i: "번역 " + items[i]["text"] for i in idxs}
-        pepar.jobs.clear()
+        self._orig = llm.translate_batch
+        llm.translate_batch = lambda model, system, items, idxs: {i: "번역 " + items[i]["text"] for i in idxs}
+        jobs.jobs.clear()
 
     def tearDown(self):
-        translator.translate_batch = self._orig
+        llm.translate_batch = self._orig
 
     def wait(self):
         end = time.time() + 10
-        while time.time() < end and any(j["stage"] in pepar.ACTIVE for j in pepar.jobs.values()):
+        while time.time() < end and any(j["stage"] in jobs.ACTIVE for j in jobs.jobs.values()):
             time.sleep(0.05)
 
     def test_upload_translate_view_delete(self):
@@ -99,18 +227,22 @@ class PdfUploadTest(unittest.TestCase):
         self.assertTrue(key.startswith("p-"))
         self.client.get(f"/view/a/{key}")
         self.wait()
-        data = json.loads((pepar.model_dir("a") / f"{key}.pages.json").read_text())
+        data = json.loads((storage.model_dir("a") / f"{key}.pages.json").read_text())
         self.assertEqual(data["failed"], 0)
         self.assertEqual(data["pages"][0]["labels"][0]["ko"], "번역 A Short Title")
         html = self.client.get(f"/view/a/{key}").get_data(as_text=True)
         self.assertIn(f"/pdf/{key}/1.png", html)
-        self.assertEqual(self.client.get(f"/pdf/{key}/1.png").status_code, 200)
-        self.assertEqual(self.client.get(f"/pdf/{key}").mimetype, "application/pdf")
+        r_png = self.client.get(f"/pdf/{key}/1.png")
+        self.assertEqual(r_png.status_code, 200)
+        r_png.close()
+        r_pdf = self.client.get(f"/pdf/{key}")
+        self.assertEqual(r_pdf.mimetype, "application/pdf")
+        r_pdf.close()
         doc = next(d for d in self.client.get("/api/docs").get_json() if d["key"] == key)
         self.assertEqual((doc["kind"], doc["title"]), ("pdf", "paper.pdf"))
         self.assertEqual(self.client.delete(f"/api/docs/a/{key}").status_code, 200)
-        self.assertFalse(pepar.pdf_path(key).exists())
-        self.assertFalse(pepar.pdf_pages_dir(key).exists())
+        self.assertFalse(storage.pdf_path(key).exists())
+        self.assertFalse(storage.pdf_pages_dir(key).exists())
 
 
 class ArxivPdfFallbackTest(unittest.TestCase):

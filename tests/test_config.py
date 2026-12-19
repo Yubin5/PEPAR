@@ -14,6 +14,8 @@ def load(config: str | None = None, **env):
     import config as mod
 
     saved = {k: v for k, v in os.environ.items() if k.startswith("PEPAR_")}
+    saved_base = dict(mod.base_settings)
+    saved_settings = dict(mod.settings)
     for k in saved:
         del os.environ[k]
     tmp = tempfile.TemporaryDirectory()
@@ -24,11 +26,15 @@ def load(config: str | None = None, **env):
         os.environ["PEPAR_CONFIG"] = str(path)
         for k, v in env.items():
             os.environ[k] = v
-        return importlib.reload(mod).settings
+        return dict(importlib.reload(mod).settings)
     finally:
         for k in [k for k in os.environ if k.startswith("PEPAR_")]:
             del os.environ[k]
         os.environ.update(saved)
+        mod.base_settings.clear()
+        mod.base_settings.update(saved_base)
+        mod.settings.clear()
+        mod.settings.update(saved_settings)
         tmp.cleanup()
 
 
@@ -48,6 +54,8 @@ class ConfigTest(unittest.TestCase):
         s = load()
         self.assertEqual(s["host"], ["127.0.0.1"])
         self.assertEqual(s["port"], 8000)
+        self.assertEqual(s["ocr_url"], "")
+        self.assertEqual(s["ocr_fallback_model"], "")
         self.assertTrue(s["cache_dir"].is_absolute())
 
     def test_partial_file_fills_defaults(self):
@@ -56,9 +64,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(s["port"], 8000)
 
     def test_env_overrides_file(self):
-        s = load("port = 1111", PEPAR_PORT="2222", PEPAR_HOST="0.0.0.0, 127.0.0.1")
+        s = load("port = 1111", PEPAR_PORT="2222", PEPAR_HOST="0.0.0.0, 127.0.0.1", PEPAR_OCR_URL="http://127.0.0.1:8780", PEPAR_OCR_FALLBACK_MODEL="gemma4-12b")
         self.assertEqual(s["port"], 2222)
         self.assertEqual(s["host"], ["0.0.0.0", "127.0.0.1"])
+        self.assertEqual(s["ocr_url"], "http://127.0.0.1:8780/ocr")
+        self.assertEqual(s["ocr_fallback_model"], "gemma4-12b")
 
     def test_llm_url_address_and_port_are_enough(self):
         self.assertEqual(load('llm_url = "http://127.0.0.1:8080"')["llm_url"], "http://127.0.0.1:8080/v1/chat/completions")
@@ -67,23 +77,40 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(load(f'llm_url = "{full}"')["llm_url"], full)
         self.assertEqual(load()["llm_url"], "http://127.0.0.1:8080/v1/chat/completions")
 
+    def test_ocr_url_normalization(self):
+        import config
+
+        self.assertEqual(config.ocr_endpoint(""), "")
+        self.assertEqual(config.ocr_endpoint("http://127.0.0.1:8780"), "http://127.0.0.1:8780/ocr")
+        self.assertEqual(config.ocr_endpoint("http://127.0.0.1:8780/"), "http://127.0.0.1:8780/ocr")
+        self.assertEqual(config.ocr_endpoint("http://127.0.0.1:8780/ocr"), "http://127.0.0.1:8780/ocr")
+        self.assertEqual(config.ocr_endpoint("http://127.0.0.1:8780/api/v1/ocr"), "http://127.0.0.1:8780/api/v1/ocr")
+        self.assertEqual(config.ocr_health_url("http://127.0.0.1:8780"), "http://127.0.0.1:8780/health")
+        self.assertEqual(config.ocr_health_url("http://127.0.0.1:8780/api/ocr"), "http://127.0.0.1:8780/api/health")
+
     def test_directory_in_place_of_file_is_ignored(self):
         import io
         from contextlib import redirect_stderr
+        import config as mod
+
         saved = os.environ.get("PEPAR_CONFIG")
+        saved_base, saved_settings = dict(mod.base_settings), dict(mod.settings)
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "config.toml").mkdir()
             os.environ["PEPAR_CONFIG"] = str(Path(d) / "config.toml")
             err = io.StringIO()
             try:
-                import config as mod
                 with redirect_stderr(err):
-                    s = importlib.reload(mod).settings
+                    s = dict(importlib.reload(mod).settings)
             finally:
                 if saved is None:
                     os.environ.pop("PEPAR_CONFIG", None)
                 else:
                     os.environ["PEPAR_CONFIG"] = saved
+                mod.base_settings.clear()
+                mod.base_settings.update(saved_base)
+                mod.settings.clear()
+                mod.settings.update(saved_settings)
         self.assertEqual(s["port"], 8000)
         self.assertIn("directory", err.getvalue())
 
@@ -124,20 +151,20 @@ class ConfigTest(unittest.TestCase):
 
 class DefaultModelTest(unittest.TestCase):
     def test_prefers_loaded_model(self):
-        import translator
+        import llm
 
         models = [{"id": "a", "loaded": False}, {"id": "b", "loaded": True}]
-        self.assertEqual(translator.pick_default_model(models), "b")
+        self.assertEqual(llm.pick_default_model(models), "b")
 
     def test_falls_back_to_first(self):
-        import translator
+        import llm
 
-        self.assertEqual(translator.pick_default_model([{"id": "a", "loaded": False}, {"id": "b", "loaded": False}]), "a")
+        self.assertEqual(llm.pick_default_model([{"id": "a", "loaded": False}, {"id": "b", "loaded": False}]), "a")
 
     def test_empty_list(self):
-        import translator
+        import llm
 
-        self.assertEqual(translator.pick_default_model([]), "")
+        self.assertEqual(llm.pick_default_model([]), "")
 
 
 if __name__ == "__main__":
