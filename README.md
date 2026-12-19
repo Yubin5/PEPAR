@@ -17,7 +17,8 @@
 
 - 백엔드: Python 3.11, Flask, requests, BeautifulSoup + lxml
 - LLM: 사용자 개인의 LLM 서버 활용 요망
-- 저장: DB 없이 파일 캐시 (모델별 번역 HTML, 메타, 체크포인트)
+- OCR(선택): 별도 `ocr-server`(RapidOCR / PP-OCRv5)를 HTTP로 연동. 미지원 언어나 인식이 잘 안 되는 경우엔 비전 모델로 넘김
+- 저장: DB 없이 파일 캐시 (모델별 번역 HTML, 메타, 체크포인트, 웹 설정)
 - 운영: 웹 서버 형태로 운영
 
 ## 과제
@@ -32,9 +33,10 @@
   - [x] 번역중인 문서 작업 진행도 표시(ETA, 큐 상태)
   - [x] 실패 블록만 재번역, 번역 문서 삭제
   - [x] (개인 운영)systemd 서비스 등록
-  - [x] OCR 활용한 I2T 기능
-  - [x] 번역할 언어 선택
-  - [x] llama.cpp 연동과 포트 설정을 담을 config.toml
+  - [x] OCR 활용한 I2T 기능 (외부 OCR 서버 연동 + 미지원 언어 비전 모델 전환)
+  - [x] 원문·번역 언어 선택
+  - [x] llama.cpp·OCR 연동과 포트 설정을 담을 config.toml 및 웹 설정 페이지
+  - [x] PDF 문단 구조 및 수식 보호 개선
   - [x] 보안 수단 검토
 
 - [x] 배포
@@ -44,14 +46,22 @@
 
 ## 실행 방법
 
-필요한 것: Python 3.11+, llama.cpp 서버(OpenAI 호환 API). 이미지 번역, PDF 번역에는 gemma4와 같은 OCR을 지원하는 모델이 필요합니다.
+필요한 것: Python 3.11+, llama.cpp 서버(OpenAI 호환 API). 이미지나 스캔 PDF는 별도 `ocr-server`를 붙이거나 gemma4 같은 비전 모델을 쓰면 됩니다.
 
 ```bash
 pip install -r requirements.txt
 python pepar/app.py                   # http://127.0.0.1:8000
 ```
 
-설정은 `config.toml` 파일 수정을 통해 할 수 있습니다.
+외부 OCR 서버를 같이 쓰려면 아래처럼 따로 띄운 뒤 설정에서 주소를 넣으면 됩니다.
+
+```bash
+cd ocr-server
+pip install -r requirements.txt
+python server.py                      # http://127.0.0.1:8780
+```
+
+설정은 `config.toml`을 수정하거나 실행 후 `/settings` 페이지에서 바꿀 수 있습니다.
 
 ### Docker
 
@@ -59,9 +69,10 @@ python pepar/app.py                   # http://127.0.0.1:8000
 git clone https://github.com/Yubin5/PEPAR.git
 cd PEPAR
 docker compose up -d                  # http://127.0.0.1:8000
+docker compose --profile ocr up -d    # OCR 서버(8780)까지 같이 실행
 ```
 
-설정은 `config.toml` 파일 수정을 통해 할 수 있습니다.
+설정은 `config.toml`이나 `/settings` 페이지에서 바꿀 수 있습니다.
 
 ---
 
@@ -169,11 +180,24 @@ docker compose up -d                  # http://127.0.0.1:8000
 - 추후 진행 사항:
   - OCR 기능에 특화한 모델을 별도로 선택하여 번역하는, 번역 기능과 별개의 고급 모델 선택 기능 고려
 
+<br>
+
+### 2026-12-20
+
+- 진행한 사항:
+  - 외부 OCR 서버(RapidOCR / PP-OCRv5) 추가 및 API 연동
+    - OCR이 지원하지 않는 원문 언어이거나 자동 감지에서 인식률이 떨어지면 비전 모델로 넘어가게 처리
+  - 웹 설정 페이지(`/settings`)를 만들어 LLM·OCR 주소와 폴백 모델을 바로 바꿀 수 있게 함
+  - 번역 전 원문 언어 / 번역할 언어 선택 기능 추가
+  - PDF 문단 구조 개선(들여쓰기 문단, 인라인 수식 줄, 목록·참고문헌, 표, 2단 읽기 순서) 및 수식 번역 방지
+  - 길어진 `app.py`, `translator.py` 등을 기능별 모듈과 정적 파일로 분리해 정리
+
 ---
 
 ## 참고 자료
 
 - Claude 대화 세션
 - llama.cpp: https://github.com/ggml-org/llama.cpp
+- RapidOCR: https://github.com/RapidAI/RapidOCR
 - 프롬프트 캐시(cache-ram) 관련: https://github.com/ggml-org/llama.cpp/pull/16391
 - arXiv HTML (LaTeXML 변환): https://info.arxiv.org/about/accessible_HTML.html
