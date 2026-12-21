@@ -128,6 +128,11 @@ def _worker():
             else:
                 label = storage.slot_label(model) if model_id == base else f"{storage.slot_label(model)} + {model_id}"
                 text = storage.text_path(key).read_text(encoding="utf-8") if src.kind == "text" else None
+                extra = (
+                    {"html_data": storage.html_path(key).read_bytes(), "fallback_title": storage.source_name(key)}
+                    if src.kind == "html"
+                    else {}
+                )
                 try:
                     resolved, title, html, failed = translator.run(
                         src,
@@ -139,6 +144,7 @@ def _worker():
                         lang=lang,
                         src_lang=src_lang,
                         text=text,
+                        **extra,
                     )
                 except translator.PdfFound as found:
                     pdfdoc.check(found.data)

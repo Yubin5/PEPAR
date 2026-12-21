@@ -1,10 +1,14 @@
 """arXiv 논문·웹페이지·붙여넣은 텍스트를 수집·분할해 로컬 LLM으로 번역하고 HTML을 조립한다."""
 
+import base64
 import copy
+import email.parser
+import email.policy
 import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import parse_qs, urldefrag, urljoin, urlparse
 
 import requests
@@ -111,6 +115,123 @@ class Doc:
     items: list = field(default_factory=list)
     keep_scripts: bool = False
     lang: str = "ko"
+    base_url: str | None = None
+
+
+SAVED_FROM_RE = re.compile(rb"<!--\s*saved from url=\(\d+\)(https?://[^\s>]+)\s*-->", re.I)
+MHTML_HEADER_RE = re.compile(rb"^(?:From:|MIME-Version:|Snapshot-Content-Location:|Content-Type:\s*multipart/related)", re.I | re.M)
+BINARY_PREFIXES = (b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"PK\x03\x04", b"RIFF")
+
+
+def html_key(data: bytes) -> str:
+    return "h-" + hashlib.sha256(data).hexdigest()[:12]
+
+
+def is_mhtml(data: bytes) -> bool:
+    head = data[:4096]
+    return b"multipart/related" in head.lower() and bool(MHTML_HEADER_RE.search(head))
+
+
+def check_html(data: bytes):
+    """업로드된 HTML/MHTML 파일이 유효한 문서인지 검사한다."""
+    if not data or not data.strip():
+        raise PeparError("HTML 파일이 비어 있습니다.")
+    if any(data.startswith(sig) for sig in BINARY_PREFIXES) or b"\x00" in data[:4096]:
+        raise PeparError("HTML 파일이 아닙니다. 브라우저에서 저장한 .html / .htm / .mhtml 파일을 올려 주세요.")
+    if not is_mhtml(data) and b"<" not in data[:65536]:
+        raise PeparError("HTML 태그를 찾지 못했습니다. 브라우저에서 저장한 HTML 파일을 올려 주세요.")
+
+
+def _unpack_mhtml(data: bytes) -> tuple[bytes, str, dict[str, tuple[str, bytes]]]:
+    """Chrome/Edge '웹페이지, 단일 파일(.mhtml)'에서 HTML 본문, 원 주소, 첨부 리소스(CSS·이미지)를 추출한다."""
+    msg = email.parser.BytesParser(policy=email.policy.default).parsebytes(data)
+    html_bytes = b""
+    base_url = str(msg.get("Snapshot-Content-Location") or "").strip()
+    resources: dict[str, tuple[str, bytes]] = {}
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        ctype = (part.get_content_type() or "").lower()
+        payload = part.get_payload(decode=True)
+        if payload is None:
+            continue
+        loc = str(part.get("Content-Location") or "").strip()
+        cid = str(part.get("Content-ID") or "").strip().strip("<>")
+        if ctype in ("text/html", "application/xhtml+xml") and not html_bytes:
+            html_bytes = payload
+            if not base_url and loc.startswith(("http://", "https://")):
+                base_url = loc
+        elif ctype == "text/css" or ctype.startswith("image/"):
+            if loc:
+                resources[loc] = (ctype, payload)
+                resources[urldefrag(loc)[0]] = (ctype, payload)
+            if cid:
+                resources[f"cid:{cid}"] = (ctype, payload)
+    if not html_bytes:
+        raise PeparError("MHTML 파일에서 HTML 본문을 찾지 못했습니다.")
+    return html_bytes, base_url, resources
+
+
+def _inline_mhtml_resources(soup: BeautifulSoup, base_url: str, resources: dict[str, tuple[str, bytes]]):
+    """MHTML 내부 CSS와 이미지를 문서 안으로 인라인해 오프라인 상태에서도 원형 스타일을 유지한다."""
+    if not resources:
+        return
+
+    def lookup(ref: str | None) -> tuple[str, bytes] | None:
+        if not ref:
+            return None
+        for cand in (ref, urldefrag(ref)[0], urljoin(base_url, ref) if base_url else "", urldefrag(urljoin(base_url, ref))[0] if base_url else ""):
+            if cand and cand in resources:
+                return resources[cand]
+        return None
+
+    for link in list(soup.find_all("link", rel=lambda r: r and any("stylesheet" in x.lower() for x in (r if isinstance(r, list) else [r])))):
+        hit = lookup(link.get("href"))
+        if hit and hit[0] == "text/css":
+            css_text = hit[1].decode("utf-8", errors="ignore")
+            style_tag = soup.new_tag("style")
+            style_tag.string = css_text
+            link.replace_with(style_tag)
+
+    for tag in soup.find_all(True):
+        for attr in ("src", "poster"):
+            hit = lookup(tag.get(attr))
+            if hit and hit[0].startswith("image/"):
+                b64 = base64.b64encode(hit[1]).decode("ascii")
+                tag[attr] = f"data:{hit[0]};base64,{b64}"
+
+
+def _extract_saved_base(raw: bytes, soup: BeautifulSoup) -> str:
+    """저장된 HTML 파일에서 원래 페이지의 http(s) 기준 주소를 찾는다."""
+    if soup.base and soup.base.get("href"):
+        href = soup.base["href"].strip()
+        if href.startswith(("http://", "https://")):
+            return href
+    m = SAVED_FROM_RE.search(raw[:8192])
+    if m:
+        url = m.group(1).decode("utf-8", errors="ignore").strip()
+        if url.startswith(("http://", "https://")):
+            return url
+    canon = soup.find("link", rel=lambda r: r and "canonical" in (r if isinstance(r, list) else [r]))
+    if canon and isinstance(canon.get("href"), str) and canon["href"].startswith(("http://", "https://")):
+        return canon["href"].strip()
+    og = soup.find("meta", attrs={"property": "og:url"})
+    if og and isinstance(og.get("content"), str) and og["content"].startswith(("http://", "https://")):
+        return og["content"].strip()
+    return ""
+
+
+def _strip_inline_handlers(soup: BeautifulSoup):
+    """스크립트 비허용 시 업로드 HTML의 인라인 이벤트(on*)와 javascript: 링크를 제거한다."""
+    for tag in soup.find_all(True):
+        for attr in list(tag.attrs):
+            low = attr.lower()
+            if low.startswith("on"):
+                del tag.attrs[attr]
+            elif low in ("href", "src", "action", "formaction"):
+                val = tag.get(attr)
+                if isinstance(val, str) and val.strip().lower().startswith("javascript:"):
+                    del tag.attrs[attr]
 
 
 ARXIV_BLOCKS = "article.ltx_document p.ltx_p, article.ltx_document .ltx_title, article.ltx_document figcaption"
@@ -232,43 +353,66 @@ def load_arxiv(src: Source, lang: str = "ko") -> Doc:
     return doc
 
 
-def load_web(src: Source, keep_scripts: bool | None = None, lang: str = "ko") -> Doc:
+def _parse_html_doc(
+    raw: bytes,
+    key: str,
+    kind: str,
+    page_url: str,
+    base_url: str,
+    fallback_title: str = "",
+    keep_scripts: bool | None = None,
+    lang: str = "ko",
+    sanitize_handlers: bool = False,
+    mhtml_resources: dict[str, tuple[str, bytes]] | None = None,
+) -> Doc:
     if keep_scripts is None:
         keep_scripts = config.settings["keep_scripts"]
-    try:
-        r = netguard.fetch(src.url, UA_BROWSER, config.settings["allow_private_urls"])
-    except requests.RequestException as e:
-        raise PeparError(f"페이지를 가져오지 못했습니다: {llm.describe_request_error(e)}") from e
-    if r.status_code in (401, 403, 429, 503) and (r.headers.get("cf-mitigated") or "cloudflare" in r.headers.get("server", "").lower()):
-        raise PeparError(f"사이트의 봇 차단(Cloudflare)에 막혀 페이지를 가져올 수 없습니다 (HTTP {r.status_code}).")
-    if r.status_code in (401, 403):
-        raise PeparError(f"사이트가 접근을 거부했습니다 (HTTP {r.status_code}). 로그인이 필요하거나 봇을 차단하는 사이트일 수 있습니다.")
-    if r.status_code >= 400:
-        raise PeparError(f"페이지를 가져오지 못했습니다 (HTTP {r.status_code}).")
-    ctype = r.headers.get("content-type", "")
-    if "pdf" in ctype or r.content.startswith(b"%PDF-"):
-        raise PdfFound(r.content, r.url)
-    if "html" not in ctype and "xml" not in ctype:
-        raise PeparError(f"HTML 페이지도 PDF도 아닙니다 ({ctype.split(';')[0] or '알 수 없는 형식'}).")
-    soup = BeautifulSoup(r.content, "lxml")
+    soup = BeautifulSoup(raw, "lxml")
     if not soup.body:
         raise PeparError("페이지 본문이 비어 있습니다.")
 
-    base = r.url
+    base = base_url
     if soup.base and soup.base.get("href"):
-        base = urljoin(r.url, soup.base["href"])
+        href = soup.base["href"].strip()
+        base = urljoin(base, href) if base else (href if href.startswith(("http://", "https://")) else "")
         soup.base.decompose()
     if not keep_scripts:
         for t in soup(["script", "noscript"]):
             t.decompose()
+        if sanitize_handlers:
+            _strip_inline_handlers(soup)
     for meta in soup.find_all("meta", attrs={"http-equiv": re.compile("content-security-policy", re.I)}):
         meta.decompose()
+    if mhtml_resources:
+        _inline_mhtml_resources(soup, base, mhtml_resources)
     for img in soup.find_all("img"):
         lazy = img.get("data-src") or img.get("data-lazy-src")
         if lazy and (not img.get("src") or img["src"].startswith("data:")):
             img["src"] = lazy
 
-    title = _text(soup.title) if soup.title else ""
+    # 저장된 arXiv HTML 파일이면 arXiv 전용 본문 추출 규칙을 그대로 쓴다
+    if kind == "html" and soup.select_one("article.ltx_document"):
+        parts, title = [], ""
+        t = soup.select_one("h1.ltx_title_document")
+        if t:
+            t = copy.copy(t)
+            for n in t.select(".ltx_pubnotes, .ltx_note"):
+                n.decompose()
+            title = _text(t)
+            parts.append("Title: " + title)
+        abstract = soup.select_one(".ltx_abstract")
+        if abstract:
+            parts.append("Abstract: " + _text(abstract).removeprefix("Abstract").strip())
+        title = title or (_text(soup.title) if soup.title else "") or fallback_title or key
+        doc = Doc(soup, page_url, key, kind, title, "\n".join(parts), keep_scripts=keep_scripts, lang=lang, base_url=base)
+        for el in _outermost(soup.select(ARXIV_BLOCKS)):
+            if el.find_parent(class_=re.compile(r"ltx_(bibliography|tabular|equation)")):
+                continue
+            _add_item(doc, el, ARXIV_ATOMIC, None)
+        if doc.items:
+            return doc
+
+    title = (_text(soup.title) if soup.title else "") or fallback_title or key
     desc = soup.find("meta", attrs={"name": "description"}) or soup.find("meta", attrs={"property": "og:description"})
     root = soup.select_one("main") or soup.select_one('[role="main"]') or soup.select_one("article") or soup.body
     parts = [f"Title: {title}"] if title else []
@@ -276,7 +420,7 @@ def load_web(src: Source, keep_scripts: bool | None = None, lang: str = "ko") ->
         parts.append("Description: " + desc["content"].strip())
     parts.append("Beginning of the page: " + _text(root)[:1200])
 
-    doc = Doc(soup, base, src.key, "web", title, "\n".join(parts), keep_scripts=keep_scripts, lang=lang)
+    doc = Doc(soup, page_url, key, kind, title, "\n".join(parts), keep_scripts=keep_scripts, lang=lang, base_url=base)
     blocks = root.select(WEB_BLOCKS)
     block_ids = {id(b) for b in blocks}
     has_inner = {id(p) for b in blocks for p in b.parents if id(p) in block_ids}
@@ -295,6 +439,65 @@ def load_web(src: Source, keep_scripts: bool | None = None, lang: str = "ko") ->
     if not doc.items:
         raise PeparError("번역할 본문을 찾지 못했습니다. 자바스크립트로만 그려지는 페이지일 수 있습니다.")
     return doc
+
+
+def load_html_file(
+    src: Source,
+    data: bytes,
+    fallback_title: str = "",
+    keep_scripts: bool | None = None,
+    lang: str = "ko",
+) -> Doc:
+    """브라우저에서 저장한 .html / .htm / .mhtml 파일을 읽어 번역할 Doc으로 변환한다."""
+    check_html(data)
+    mhtml_resources = None
+    base_url = ""
+    raw = data
+    if is_mhtml(data):
+        raw, base_url, mhtml_resources = _unpack_mhtml(data)
+    if not base_url:
+        probe = BeautifulSoup(raw[:65536], "lxml")
+        base_url = _extract_saved_base(raw, probe)
+    clean_fallback = Path(fallback_title).stem if fallback_title else ""
+    return _parse_html_doc(
+        raw,
+        key=src.key,
+        kind="html",
+        page_url=src.url,
+        base_url=base_url,
+        fallback_title=clean_fallback,
+        keep_scripts=keep_scripts,
+        lang=lang,
+        sanitize_handlers=True,
+        mhtml_resources=mhtml_resources,
+    )
+
+
+def load_web(src: Source, keep_scripts: bool | None = None, lang: str = "ko") -> Doc:
+    try:
+        r = netguard.fetch(src.url, UA_BROWSER, config.settings["allow_private_urls"])
+    except requests.RequestException as e:
+        raise PeparError(f"페이지를 가져오지 못했습니다: {llm.describe_request_error(e)}") from e
+    if r.status_code in (401, 403, 429, 503) and (r.headers.get("cf-mitigated") or "cloudflare" in r.headers.get("server", "").lower()):
+        raise PeparError(f"사이트의 봇 차단(Cloudflare)에 막혀 페이지를 가져올 수 없습니다 (HTTP {r.status_code}).")
+    if r.status_code in (401, 403):
+        raise PeparError(f"사이트가 접근을 거부했습니다 (HTTP {r.status_code}). 로그인이 필요하거나 봇을 차단하는 사이트일 수 있습니다.")
+    if r.status_code >= 400:
+        raise PeparError(f"페이지를 가져오지 못했습니다 (HTTP {r.status_code}).")
+    ctype = r.headers.get("content-type", "")
+    if "pdf" in ctype or r.content.startswith(b"%PDF-"):
+        raise PdfFound(r.content, r.url)
+    if "html" not in ctype and "xml" not in ctype:
+        raise PeparError(f"HTML 페이지도 PDF도 아닙니다 ({ctype.split(';')[0] or '알 수 없는 형식'}).")
+    return _parse_html_doc(
+        r.content,
+        key=src.key,
+        kind="web",
+        page_url=r.url,
+        base_url=r.url,
+        keep_scripts=keep_scripts,
+        lang=lang,
+    )
 
 
 # ---------------------------------------------------------------- 붙여넣은 텍스트
@@ -372,9 +575,18 @@ def load_text(src: Source, text: str, lang: str = "ko") -> Doc:
     return doc
 
 
-def load(src: Source, keep_scripts: bool | None = None, lang: str = "ko", text: str | None = None) -> Doc:
+def load(
+    src: Source,
+    keep_scripts: bool | None = None,
+    lang: str = "ko",
+    text: str | None = None,
+    html_data: bytes | None = None,
+    fallback_title: str = "",
+) -> Doc:
     if src.kind == "text":
         return load_text(src, text or "", lang)
+    if src.kind == "html":
+        return load_html_file(src, html_data or b"", fallback_title=fallback_title, keep_scripts=keep_scripts, lang=lang)
     return load_arxiv(src, lang) if src.kind == "arxiv" else load_web(src, keep_scripts, lang)
 
 
@@ -467,7 +679,7 @@ def html_escape(s: str) -> str:
 
 
 def _bar_html(doc: Doc, model: str, home: str, failed: int, retry_url: str | None) -> str:
-    src_label = {"arxiv": "arXiv 원문", "text": "원문 텍스트"}.get(doc.kind, "원문 페이지")
+    src_label = {"arxiv": "arXiv 원문", "text": "원문 텍스트", "html": "원본 HTML"}.get(doc.kind, "원문 페이지")
     copy_btn = '<button id="pepar-copy" type="button">복사</button>' if doc.kind == "text" else ""
     retry = ""
     if failed and retry_url:
@@ -551,7 +763,9 @@ def build(doc: Doc, translations: dict[int, str], model: str, home: str, retry_u
     if doc.keep_scripts:
         for a in soup.select('a[href^="#"]'):
             a["data-pepar-hash"] = a["href"]
-    _absolutize(soup, doc.url)
+    base_url = doc.base_url if doc.base_url is not None else doc.url
+    if base_url and base_url.startswith(("http://", "https://")):
+        _absolutize(soup, base_url)
     if soup.html:
         soup.html["lang"] = doc.lang
     head = soup.head
@@ -561,8 +775,8 @@ def build(doc: Doc, translations: dict[int, str], model: str, home: str, retry_u
     for meta in head.find_all("meta", charset=True):
         meta.decompose()
     head.insert(0, BeautifulSoup('<meta charset="utf-8">', "html.parser"))
-    if doc.keep_scripts:
-        base = soup.new_tag("base", href=doc.url)
+    if doc.keep_scripts and base_url and base_url.startswith(("http://", "https://")):
+        base = soup.new_tag("base", href=base_url)
         head.insert(1, base)
     if soup.title and soup.title.string:
         soup.title.string = "[번역] " + soup.title.string
@@ -592,10 +806,12 @@ def run(
     lang: str = "ko",
     src_lang: str = "auto",
     text: str | None = None,
+    html_data: bytes | None = None,
+    fallback_title: str = "",
 ):
     """(key, 제목, 번역 HTML, 실패 블록 수). checkpoint에 {원문: 번역문}을 저장해 끊겨도 이어서 번역한다."""
     on_progress("fetching", 0, 0)
-    doc = load(src, keep_scripts, lang, text)
+    doc = load(src, keep_scripts, lang, text, html_data=html_data, fallback_title=fallback_title)
     items = doc.items
     total = len(items)
     system = llm.system_prompt(doc.context, doc.kind, lang, src_lang=src_lang)

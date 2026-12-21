@@ -67,9 +67,16 @@
     <form action="/open" method="get" id="form">
       <div id="panel-url">
         <div class="row">
-          <input name="url" required autofocus placeholder="URL 또는 arXiv ID">
-          <button type="submit">번역</button>
+          <input name="url" id="url" autofocus placeholder="URL 또는 arXiv ID">
+          <button type="submit" id="url-submit">번역</button>
         </div>
+        <div class="row" style="margin-top:8px">
+          <label class="file" id="drop-html"><input type="file" name="html" id="html-file" accept=".html,.htm,.xhtml,.mhtml,.mht,text/html,multipart/related">
+            <span id="html-label">또는 HTML/MHTML 파일 선택 · 끌어놓기</span></label>
+          <button type="submit" class="secondary" id="html-submit" formaction="/upload" formmethod="post"
+            formenctype="multipart/form-data" formnovalidate>파일 번역</button>
+        </div>
+        <p class="hint">봇 차단·로그인·JS 페이지는 브라우저에서 저장(Ctrl+S, HTML 또는 단일 파일 .mhtml) 후 올려 번역할 수 있습니다.</p>
       </div>
       <div id="panel-pdf" hidden>
         <div class="row">

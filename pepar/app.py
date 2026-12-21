@@ -317,7 +317,7 @@ def _check_image_capability(model: str, src_lang: str) -> str | None:
 
 @app.post("/upload")
 def upload():
-    """같은 이미지·PDF는 같은 key라 캐시를 다시 쓴다."""
+    """같은 이미지·PDF·HTML은 같은 key라 캐시를 다시 쓴다."""
     try:
         model = pick_model(request.form.get("model"))
         if not storage.MODEL_RE.match(model) or "@" in model:
@@ -327,9 +327,10 @@ def upload():
     except PeparError as e:
         return start_fail(str(e))
 
-    f = request.files.get("pdf") or request.files.get("image")
+    html_field = request.files.get("html")
+    f = html_field or request.files.get("pdf") or request.files.get("image")
     if not f or not f.filename:
-        return start_fail("이미지나 PDF 파일을 골라 주세요.")
+        return start_fail("HTML, PDF 또는 이미지 파일을 골라 주세요.")
     data = f.read(MAX_UPLOAD_READ)
     if data.startswith(b"%PDF-"):
         if len(data) >= MAX_UPLOAD_READ:
@@ -341,6 +342,24 @@ def upload():
         key = pdfdoc.pdf_key(data)
         storage.save_pdf(key, data)
         storage.remember_upload(key, "pdf", f"/pdf/{key}", f.filename)
+        return started(storage.slot_for(model, lang), key, src_lang=src_lang)
+
+    fname_low = f.filename.lower()
+    is_html_upload = (
+        html_field is not None
+        or fname_low.endswith((".html", ".htm", ".xhtml", ".mhtml", ".mht"))
+        or (f.mimetype or "").lower() in ("text/html", "application/xhtml+xml", "multipart/related", "message/rfc822")
+    )
+    if is_html_upload:
+        if len(data) >= MAX_UPLOAD_READ:
+            return start_fail(f"HTML 파일이 너무 큽니다 (최대 {MAX_UPLOAD_READ // 1024 // 1024}MB).")
+        try:
+            translator.check_html(data)
+        except PeparError as e:
+            return start_fail(str(e))
+        key = translator.html_key(data)
+        storage.save_html(key, data)
+        storage.remember_upload(key, "html", f"/html/{key}", f.filename)
         return started(storage.slot_for(model, lang), key, src_lang=src_lang)
 
     if err := _check_image_capability(model, src_lang):
@@ -394,6 +413,19 @@ def pdf_page(key, n):
     if not storage.KEY_RE.match(key) or not path.exists():
         abort(404)
     return send_file(path, max_age=86400)
+
+
+@app.get("/html/<key>")
+def raw_html(key):
+    if not storage.KEY_RE.match(key) or not key.startswith("h-") or not storage.html_path(key).exists():
+        abort(404)
+    raw = storage.html_path(key).read_bytes()
+    if translator.is_mhtml(raw):
+        resp = send_file(storage.html_path(key), mimetype="text/plain; charset=utf-8", max_age=86400)
+    else:
+        resp = send_file(storage.html_path(key), mimetype="text/html; charset=utf-8", max_age=86400)
+    resp.headers["Content-Security-Policy"] = "sandbox"
+    return resp
 
 
 @app.get("/text/<key>")

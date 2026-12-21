@@ -154,7 +154,8 @@ def system_prompt(context: str, kind: str, lang: str = "ko", src_lang: str = "au
         ex = IMAGE_EXAMPLES.get(lang)
         style = IMAGE_STYLE.format(examples=f" (e.g. {ex})" if ex else "")
     else:
-        style = STYLE.get(lang, {}).get(kind) or STYLE["*"][kind]
+        style_kind = "web" if kind == "html" else kind
+        style = STYLE.get(lang, {}).get(style_kind) or STYLE["*"][style_kind]
 
     from_clause = ""
     if src_lang and src_lang != DEFAULT_SRC_LANG:

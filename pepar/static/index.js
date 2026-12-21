@@ -161,8 +161,9 @@
   textArea.addEventListener('input', () => { showCount(); saveStore('pepar-text-draft', textArea.value); });
   showCount();
 
-  const fileInput = $('image'), pdfInput = $('pdf');
+  const fileInput = $('image'), pdfInput = $('pdf'), htmlInput = $('html-file');
   const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+  const isHtml = f => ['text/html', 'application/xhtml+xml', 'multipart/related', 'message/rfc822'].includes(f.type) || /\.(?:x?html?|mhtml?)$/i.test(f.name);
   const showFile = () => {
     const f = fileInput.files[0];
     $('file-label').textContent = f ? f.name : '이미지 선택 · 끌어놓기 · 붙여넣기';
@@ -170,6 +171,10 @@
   const showPdf = () => {
     const f = pdfInput.files[0];
     $('pdf-label').textContent = f ? f.name : 'PDF 선택 · 끌어놓기';
+  };
+  const showHtml = () => {
+    const f = htmlInput.files[0];
+    $('html-label').textContent = f ? f.name : '또는 HTML/MHTML 파일 선택 · 끌어놓기';
   };
   const put = (input, f) => {
     const dt = new DataTransfer();
@@ -179,6 +184,7 @@
   const setFile = f => {
     if (!f) return false;
     if (isPdf(f)) { put(pdfInput, f); setTab('pdf'); showPdf(); return true; }
+    if (isHtml(f)) { put(htmlInput, f); setTab('url'); showHtml(); return true; }
     if (!f.type.startsWith('image/')) return false;
     put(fileInput, f);
     setTab('image');
@@ -187,11 +193,21 @@
   };
   fileInput.addEventListener('change', showFile);
   pdfInput.addEventListener('change', showPdf);
-  for (const drop of [$('drop'), $('drop-pdf')]) {
+  htmlInput.addEventListener('change', showHtml);
+  for (const drop of [$('drop'), $('drop-pdf'), $('drop-html')]) {
     drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
     drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag'); setFile(e.dataTransfer.files[0]); });
   }
+  $('url-submit').addEventListener('click', e => {
+    if (!$('url').value.trim()) { e.preventDefault(); $('url').focus(); }
+  });
+  $('url').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('url-submit').click(); }
+  });
+  $('html-submit').addEventListener('click', e => {
+    if (!htmlInput.files.length) { e.preventDefault(); htmlInput.click(); }
+  });
   $('pdf-submit').addEventListener('click', e => {
     if (!pdfInput.files.length) { e.preventDefault(); pdfInput.click(); }
   });

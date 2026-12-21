@@ -21,10 +21,12 @@ TEXTS = CACHE / "texts"
 TEXTS.mkdir(exist_ok=True)
 PDFS = CACHE / "pdfs"
 PDFS.mkdir(exist_ok=True)
-STORES = (IMAGES, TEXTS, PDFS)
+HTMLS = CACHE / "htmls"
+HTMLS.mkdir(exist_ok=True)
+STORES = (IMAGES, TEXTS, PDFS, HTMLS)
 CUSTOM_LANGS = CACHE / "langs.json"
 
-KEY_RE = re.compile(r"^(\d{4}\.\d{4,5}(v\d+)?|[witp]-[0-9a-f]{12})$")  # w-웹, i-이미지, t-텍스트, p-PDF
+KEY_RE = re.compile(r"^(\d{4}\.\d{4,5}(v\d+)?|[witph]-[0-9a-f]{12})$")  # w-웹, i-이미지, t-텍스트, p-PDF, h-HTML 파일
 # 모델 칸: 한국어는 모델 이름, 다른 언어는 모델@언어, 직접 입력한 언어는 모델@x-<해시>
 MODEL_RE = re.compile(r"^[\w.\-]+(@([a-z]{2}|x-[0-9a-f]{8}))?$")
 
@@ -34,7 +36,7 @@ _text_cache: dict[str, tuple[float, str]] = {}
 
 @dataclass
 class Source:
-    kind: str  # "arxiv" | "web" | "image" | "text" | "pdf"
+    kind: str  # "arxiv" | "web" | "image" | "text" | "pdf" | "html"
     key: str
     url: str
 
@@ -86,6 +88,19 @@ def pdf_pages_dir(key: str) -> Path:
     return PDFS / key
 
 
+def html_path(key: str) -> Path:
+    return HTMLS / f"{key}.html"
+
+
+def save_html(key: str, data: bytes):
+    path = html_path(key)
+    if path.exists() and path.read_bytes() == data:
+        return
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
 def save_pdf(key: str, data: bytes):
     """PDF 원본을 저장한다. 내용이 바뀌었으면(웹 주소의 PDF가 갱신됨) 예전 쪽 그림을 지운다."""
     path = pdf_path(key)
@@ -110,6 +125,8 @@ def source_for(key: str) -> Source | None:
         return Source("text", key, f"/text/{key}") if text_path(key).exists() else None
     if key.startswith("p-"):
         return Source("pdf", key, f"/pdf/{key}") if pdf_path(key).exists() else None
+    if key.startswith("h-"):
+        return Source("html", key, f"/html/{key}") if html_path(key).exists() else None
     return Source("arxiv", key, key)
 
 
@@ -117,7 +134,7 @@ def source_url(key: str) -> str:
     src = source_for(key)
     if not src:
         return ""
-    return src.url if src.kind in ("web", "image", "text", "pdf") else f"https://arxiv.org/abs/{key}"
+    return src.url if src.kind in ("web", "image", "text", "pdf", "html") else f"https://arxiv.org/abs/{key}"
 
 
 def source_name(key: str) -> str:
@@ -168,7 +185,7 @@ def model_dir(model: str) -> Path:
 def cached_path(model: str, key: str) -> Path | None:
     """arXiv는 버전 지정 시 그 버전, 아니면 캐시된 것 중 최신 버전."""
     d = CACHE / model
-    if key.startswith(("w-", "i-", "t-", "p-")) or "v" in key:
+    if key.startswith(("w-", "i-", "t-", "p-", "h-")) or "v" in key:
         p = d / f"{key}.html"
         return p if p.exists() else None
     found = sorted(d.glob(f"{key}v*.html"), key=lambda p: int(p.stem.split("v")[-1]))
@@ -186,6 +203,8 @@ def where_of(key: str, url: str) -> str:
         return "텍스트"
     if key.startswith("p-"):
         return "PDF"
+    if key.startswith("h-"):
+        return "HTML 파일"
     if key.startswith("w-"):
         return urlparse(url).hostname or "web"
     return "arXiv"
@@ -299,6 +318,8 @@ def delete_doc(model: str, key: str) -> int:
         p.unlink()
     if key.startswith("t-") and not others:
         text_path(key).unlink(missing_ok=True)
+    if key.startswith("h-") and not others:
+        html_path(key).unlink(missing_ok=True)
     if not others and pdf_path(key).exists():
         pdf_path(key).unlink()
         if pdf_pages_dir(key).exists():
