@@ -187,6 +187,21 @@ docker compose --profile ocr up -d    # OCR 서버(8780)까지 같이 실행
 
 <br>
 
+### 2026-12-14 ~ 12-15 (Intel Arc Pro B50 추론 최적화)
+
+- 진행한 사항:
+  - `llama.cpp`를 `bmg-g21` AOT 타겟으로 빌드하고 `flash-attn`, `q8_0` KV 캐시 적용
+  - 하이브리드 CPU(6P+8E)의 물리 코어 14개 고정(`threads=14`, `cpu-mask=0xff555`)으로 CPU MoE 오프로드 대역폭 확보 (`gemma4-26b-a4b` 29.3 → 32.8 t/s)
+  - VRAM 추가 사용 없는 `ngram-mod` 추측 디코딩 적용 (반복·요약·번역 구간에서 `gemma4-12b` 24.5 → 31.5 t/s, `gemma4-26b-a4b` 33.1 → 38.6 t/s)
+  - 호스트 구버전 드라이버(`25.18 / IGC 2.11`) 제약을 피하기 위해 Ubuntu 26.04 기반 컨테이너로 최신 `compute-runtime 26.40 / IGC 2.42 / Level Zero 1.34 + oneAPI 2026.2 + oneDNN 2026.1` 구성
+  - `GGML_SYCL_ENABLE_DNN=0`(oneMKL GEMM 유지) + `GGML_SYCL_FA_ONEDNN=1`(oneDNN fused SDPA) + `GGML_SYCL_ENABLE_GRAPH=1` 조합으로 전환
+    - 가용 VRAM `+854MB` 확장, `gemma4-12b` 기준 프롬프트 처리 `pp2048` +4.2%(`776.9 → 809.5 t/s`) · `pp4096 @ d8192` +5.4% · 생성 `25.73 t/s`
+    - `gemma4-e2b` 기준 `pp2048` +9.9%(`6249 → 6869 t/s`) · 생성 `96.5 t/s`
+- 확인한 점:
+  - `gemma4-12b` 단독 생성은 이미 Arc Pro B50의 GDDR6 대역폭(224 GB/s) 실전 한계(~95%) 근처라, 범용 소프트웨어 튜닝은 사실상 한계치에 도달했음을 확인
+
+<br>
+
 ### 2026-12-20
 
 - 진행한 사항:
